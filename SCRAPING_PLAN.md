@@ -13,7 +13,7 @@ Centralized ingest (GitHub Actions + `scraper/scrape.py`):
 - `scraper/filter.py` removes Indian-language/regional films and Indian/Pakistani creators, documentaries, music, trailers/tutorials/reviews/news/tool promos and real-world footage, keeping AI movies and videos. It writes the same JSON shape with an updated `count` and prints a drop report.
 - `scraper/validate.py` rejects missing required fields, invalid platforms, duplicate provider+video IDs, fewer than 500 films, a `count`/films mismatch, or a film-count drop over 40% vs the previous published catalog.
 - Successful runs force-push a single-commit `catalog` branch; GitHub Pages serves it at `https://seyhakk.github.io/nova-flix/catalog.json`.
-- Latest filtered snapshot: 14,022 AI movies/videos (13,395 YouTube, 627 Vimeo), 0 missing creators, 0 missing thumbnails, filtered from 20,417 raw entries.
+- Latest filtered snapshot: 14,140 AI movies/videos (13,510 YouTube, 630 Vimeo), 0 missing creators, 0 missing thumbnails, filtered from 20,546 raw entries.
 
 Android app (`CatalogRepository`):
 

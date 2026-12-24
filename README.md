@@ -27,7 +27,7 @@ python -I scraper\scrape.py --output scraper\catalog.json
 python -I scraper\filter.py scraper\catalog.json --output scraper\filtered.json --report
 ```
 
-The latest filtered snapshot contains 14,022 AI movies/videos: 13,395 YouTube and 627 Vimeo entries (filtered from 20,417 raw entries).
+The latest filtered snapshot contains 14,140 AI movies/videos: 13,510 YouTube and 630 Vimeo entries (filtered from 20,546 raw entries).
 
 Owner permission for this ingestion was confirmed on 2026-12-24. Operational rules are documented in `SCRAPING_PLAN.md`.
 
