@@ -1,6 +1,6 @@
 # Nova Flix • Android preview 0.3.0
 
-Native Kotlin/Jetpack Compose film discovery app, Android 8.0 (API 26) and later. The Nova Flix name and graphic are temporary. Only the provider player uses a WebView. The AI Film Flix link opens externally from Profile.
+Native Kotlin/Jetpack Compose film discovery app, Android 8.0 (API 26) and later. The Nova Flix name and graphic are temporary. Only the provider player uses a WebView. The AI Film Flix and Juxiaoman links open externally from Profile.
 
 ## Preview scope
 
@@ -13,23 +13,26 @@ Native Kotlin/Jetpack Compose film discovery app, Android 8.0 (API 26) and later
 
 The app no longer scrapes the site from the device. A GitHub Action refreshes the catalog centrally and publishes a static feed; the APK only downloads that feed.
 
-- `.github/workflows/update-catalog.yml` scrapes `/features`, `/new`, `/shorts`, and `/series` every 6 hours at :17 UTC, runs `scraper/filter.py` to remove Indian-language/regional films, documentaries, music, trailers/tutorials and other non-AI-film entries, validates the result, and force-pushes a single-commit `catalog` branch.
+- `.github/workflows/update-catalog.yml` scrapes `/features`, `/new`, `/shorts`, and `/series` every 6 hours at :17 UTC, runs `scraper/filter.py` to remove Indian-language/regional films, documentaries, music, trailers/tutorials and other non-AI-film entries, then scrapes the public Juxiaoman sitemap/category/drama/episode pages with `scraper/scrape_juxiaoman.py`, merges both with `scraper/merge.py`, validates the result, and force-pushes a single-commit `catalog` branch.
+- Juxiaoman ingestion is incremental: unchanged episode entries are reused from the previous published catalog, so only new episode pages are fetched. Its 12 categories map to bilingual genre labels such as `重生 · Rebirth`.
 - GitHub Pages serves the feed at `https://seyhakk.github.io/nova-flix/catalog.json`.
 - `CatalogRepository.kt` fetches the feed with `If-None-Match` / `If-Modified-Since`, caches the JSON in `files/catalog_cache.json`, and auto-refreshes on launch only when the cache is missing or older than 24 hours. Manual refresh lives in Profile. On a 304 it just updates the timestamp.
 - The seed catalog remains as an offline fallback if a fetch fails with no cache.
-- It does **not** download video files or extract protected media. Playback uses the official YouTube/Vimeo embeds.
+- It does **not** download video files or extract protected media. Playback uses the official YouTube/Vimeo/Bilibili embeds.
 - `HtmlCatalogParser.kt` remains for parser parity/tests only; the release flow does not hit the site from the APK.
 
-An optional server-side scraper at `scraper/scrape.py` (standard-library Python) produces a full snapshot for inspection or future hosting:
+Optional server-side scrapers (standard-library Python) produce a full snapshot for inspection or future hosting:
 
 ```powershell
 python -I scraper\scrape.py --output scraper\catalog.json
 python -I scraper\filter.py scraper\catalog.json --output scraper\filtered.json --report
+python -I scraper\scrape_juxiaoman.py --previous previous.json --output juxiaoman.json
+python -I scraper\merge.py scraper\filtered.json juxiaoman.json --output merged.json
 ```
 
-The latest filtered snapshot contains 14,140 AI movies/videos: 13,510 YouTube and 630 Vimeo entries (filtered from 20,546 raw entries).
+The latest filtered snapshot contains 14,140 AI movies/videos: 13,510 YouTube and 630 Vimeo entries (filtered from 20,546 raw entries), plus 1,830 Bilibili episodes from 153 Juxiaoman dramas across all 12 categories.
 
-Owner permission for this ingestion was confirmed on 2026-12-24. Operational rules are documented in `SCRAPING_PLAN.md`.
+Owner permission for AI Film Flix ingestion was confirmed on 2026-12-24. Juxiaoman is read only through its public sitemap and page routes (no `/api/` or `/pages/`); rights remain with the original Bilibili authors. Operational rules are documented in `SCRAPING_PLAN.md`.
 
 ## Automated catalog updates (GitHub Actions)
 

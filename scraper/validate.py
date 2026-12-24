@@ -35,7 +35,7 @@ def main() -> int:
     if payload.get("count") != count:
         problems.append(f"count field {payload.get('count')!r} does not match {count} films")
     seen: set[str] = set()
-    platforms = {"youtube": 0, "vimeo": 0}
+    platforms = {"youtube": 0, "vimeo": 0, "bilibili": 0}
     missing_creator = missing_thumb = 0
 
     for index, film in enumerate(films):
@@ -55,6 +55,8 @@ def main() -> int:
             platforms[platform] += 1
         if not film.get("embedUrl") or not str(film.get("embedUrl", "")).startswith("https://"):
             problems.append(f"film #{index} missing https embedUrl")
+        if not film.get("sourceUrl") or not str(film.get("sourceUrl", "")).startswith("https://"):
+            problems.append(f"film #{index} missing https sourceUrl")
         key = f"{platform}:{video_id}"
         if key in seen:
             problems.append(f"duplicate film {key}")
@@ -82,7 +84,7 @@ def main() -> int:
             print(f"WARN: could not read previous catalog: {exc}", file=sys.stderr)
 
     print(
-        f"COUNT={count} PLATFORMS=youtube:{platforms['youtube']},vimeo:{platforms['vimeo']} "
+        f"COUNT={count} PLATFORMS=youtube:{platforms['youtube']},vimeo:{platforms['vimeo']},bilibili:{platforms['bilibili']} "
         f"MISSING_CREATOR={missing_creator} MISSING_THUMB={missing_thumb}"
     )
     if problems:

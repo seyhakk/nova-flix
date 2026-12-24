@@ -134,7 +134,11 @@ private fun NovaFlixApp() {
                             Tab.Home -> HomeScreen(feed, saved, ::toggle, ::watch, ::browse)
                             Tab.Discover -> DiscoverScreen(feed, query, { query = it }, genre, { genre = it }, saved, ::toggle, ::watch)
                             Tab.Saved -> SavedScreen(feed, saved, ::toggle, ::watch) { browse(null) }
-                            Tab.Profile -> ProfileScreen(feed, refreshing, refreshError, ::refreshCatalog) { openLink(context, "https://aifilmflix.com/") }
+                            Tab.Profile -> ProfileScreen(
+                                feed, refreshing, refreshError, ::refreshCatalog,
+                                { openLink(context, "https://aifilmflix.com/") },
+                                { openLink(context, "https://juxiaoman.com/") }
+                            )
                         }
                     }
                 }
@@ -331,7 +335,8 @@ private fun ProfileScreen(
     refreshing: Boolean,
     refreshError: String?,
     onRefresh: () -> Unit,
-    openCatalog: () -> Unit
+    openCatalog: () -> Unit,
+    openJuxiaoman: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Profile", fontWeight = FontWeight.Bold, fontSize = 28.sp)
@@ -354,10 +359,14 @@ private fun ProfileScreen(
             Text(if (refreshing) "Refreshing catalog…" else "Refresh catalog")
         }
         refreshError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
-        Text("The app refreshes public catalog metadata, titles, thumbnails and official provider links. Videos stay with YouTube and Vimeo and are never downloaded.", color = NovaColors.onSurfaceVariant, fontSize = 13.sp)
+        Text("The app refreshes public catalog metadata, titles, thumbnails and official provider links. Videos stay with YouTube, Vimeo and Bilibili and are never downloaded.", color = NovaColors.onSurfaceVariant, fontSize = 13.sp)
         OutlinedButton(onClick = openCatalog) {
             Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp)); Text("Visit AI Film Flix")
+        }
+        OutlinedButton(onClick = openJuxiaoman) {
+            Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp)); Text("Visit Juxiaoman")
         }
     }
 }

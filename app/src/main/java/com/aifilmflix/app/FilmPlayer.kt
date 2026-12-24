@@ -194,8 +194,14 @@ private fun OfficialPlayer(film: Film) {
                             }
                             observer.value = listener
                             lifecycle.addObserver(listener)
-                            // Direct WebView embeds identify the app by its Android package name.
-                            loadUrl(film.embedUrl, mapOf("Referer" to "https://${context.packageName}/"))
+                            // Direct YouTube embeds identify the app by its package name;
+                            // Bilibili's outside-player accepts the source site's referer.
+                            val referer = if (film.provider == VideoProvider.BILIBILI) {
+                                "https://juxiaoman.com/"
+                            } else {
+                                "https://${context.packageName}/"
+                            }
+                            loadUrl(film.embedUrl, mapOf("Referer" to referer))
                         }
                     },
                     onRelease = { player ->

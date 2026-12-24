@@ -16,7 +16,7 @@ permissions:
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -24,25 +24,31 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Fetch previous published catalog
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/catalog/catalog.json" -o previous.json || echo "No previous catalog yet"
+
       - name: Scrape public catalog routes
         run: python -I scraper/scrape.py --output catalog.json
 
       - name: Filter catalog to AI movies and videos
         run: python -I scraper/filter.py catalog.json --output filtered.json --report
 
-      - name: Fetch previous published catalog
-        run: |
-          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/catalog/catalog.json" -o previous.json || echo "No previous catalog yet"
+      - name: Scrape Juxiaoman episodes
+        run: python -I scraper/scrape_juxiaoman.py --previous previous.json --output juxiaoman.json
+
+      - name: Merge catalog sources
+        run: python -I scraper/merge.py filtered.json juxiaoman.json --output merged.json
 
       - name: Validate catalog
-        run: python -I scraper/validate.py filtered.json --previous previous.json
+        run: python -I scraper/validate.py merged.json --previous previous.json
 
       - name: Publish catalog branch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p publish
-          cp filtered.json publish/catalog.json
+          cp merged.json publish/catalog.json
           cd publish
           git init -q -b catalog
           git config user.name "github-actions[bot]"

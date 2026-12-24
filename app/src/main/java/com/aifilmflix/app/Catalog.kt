@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 
-internal enum class VideoProvider(val label: String) { YOUTUBE("YouTube"), VIMEO("Vimeo") }
+internal enum class VideoProvider(val label: String) { YOUTUBE("YouTube"), VIMEO("Vimeo"), BILIBILI("Bilibili") }
 
 internal data class Film(
     val videoId: String,
@@ -14,22 +14,26 @@ internal data class Film(
     val provider: VideoProvider = VideoProvider.YOUTUBE,
     val thumbnailUrl: String? = when (provider) {
         VideoProvider.YOUTUBE -> "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
-        VideoProvider.VIMEO -> null
+        else -> null
     },
     val canonicalUrl: String? = null,
     val description: String? = null,
     val score: Double? = null,
-    val views: Long? = null
+    val views: Long? = null,
+    val sourceUrlOverride: String? = null,
+    val embedUrlOverride: String? = null
 ) {
     val bookmarkId = "${provider.name}:$videoId"
     val genre = genres.joinToString(" · ")
-    val sourceUrl = when (provider) {
+    val sourceUrl = sourceUrlOverride ?: when (provider) {
         VideoProvider.YOUTUBE -> "https://www.youtube.com/watch?v=$videoId"
         VideoProvider.VIMEO -> "https://vimeo.com/$videoId"
+        VideoProvider.BILIBILI -> "https://www.bilibili.com/video/$videoId"
     }
-    val embedUrl = when (provider) {
+    val embedUrl = embedUrlOverride ?: when (provider) {
         VideoProvider.YOUTUBE -> "https://www.youtube.com/embed/$videoId?playsinline=1&rel=0"
         VideoProvider.VIMEO -> "https://player.vimeo.com/video/$videoId?playsinline=1"
+        VideoProvider.BILIBILI -> "https://player.bilibili.com/player.html?bvid=$videoId&autoplay=0"
     }
 }
 
@@ -80,6 +84,7 @@ internal fun parseCatalogFeed(json: String): CatalogFeed {
             val title = item.optString("title").takeIf { it.isNotBlank() } ?: continue
             val provider = when (item.optString("platform").lowercase()) {
                 "vimeo" -> VideoProvider.VIMEO
+                "bilibili" -> VideoProvider.BILIBILI
                 else -> VideoProvider.YOUTUBE
             }
             val genres = buildList {
@@ -104,7 +109,9 @@ internal fun parseCatalogFeed(json: String): CatalogFeed {
                 canonicalUrl = item.optString("canonicalUrl").takeIf { it.isNotBlank() },
                 description = item.optString("description").takeIf { it.isNotBlank() && it != "null" },
                 score = if (item.isNull("score")) null else item.optDouble("score"),
-                views = if (item.isNull("views")) null else item.optLong("views")
+                views = if (item.isNull("views")) null else item.optLong("views"),
+                sourceUrlOverride = item.optString("sourceUrl").takeIf { it.isNotBlank() && it != "null" },
+                embedUrlOverride = item.optString("embedUrl").takeIf { it.isNotBlank() && it != "null" }
             ))
         }
     }.distinctBy { it.bookmarkId }
