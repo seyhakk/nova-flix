@@ -81,7 +81,8 @@ private fun NovaFlixApp() {
         if (cached != null) {
             feed = cached
             saved = migrateBookmarks(saved, cached)
-        } else {
+        }
+        if (cached == null || repository.isStale()) {
             refreshing = true
         }
     }
@@ -350,7 +351,7 @@ private fun ProfileScreen(
             if (refreshing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             else Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(if (refreshing) "Scraping latest catalog…" else "Refresh catalog")
+            Text(if (refreshing) "Refreshing catalog…" else "Refresh catalog")
         }
         refreshError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
         Text("The app refreshes public catalog metadata, titles, thumbnails and official provider links. Videos stay with YouTube and Vimeo and are never downloaded.", color = NovaColors.onSurfaceVariant, fontSize = 13.sp)

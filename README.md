@@ -11,12 +11,14 @@ Native Kotlin/Jetpack Compose film discovery app, Android 8.0 (API 26) and later
 
 ## Scraped catalog pipeline
 
-The app scrapes the public AI Film Flix catalog directly from the four catalog routes `/features`, `/new`, `/shorts`, and `/series`.
+The app no longer scrapes the site from the device. A GitHub Action refreshes the catalog centrally and publishes a static feed; the APK only downloads that feed.
 
-- `HtmlCatalogParser.kt` parses each `card` block into native `Film` records: provider video ID, title, creator, genres, description, score, view count, thumbnail, canonical page URL, official source URL and official embed URL.
-- `CatalogRepository.kt` fetches the routes over HTTPS (750 ms between routes, up to three attempts per route), deduplicates by provider + video ID, and caches the result as JSON in `files/catalog_cache.json`. A first launch with no cache triggers an automatic refresh; the Profile tab has a "Refresh catalog" button.
-- The seed catalog remains as an offline fallback if a scrape fails with no cache.
+- `.github/workflows/update-catalog.yml` scrapes `/features`, `/new`, `/shorts`, and `/series` every 6 hours at :17 UTC, validates the result, and force-pushes a single-commit `catalog` branch.
+- GitHub Pages serves the feed at `https://seyhakk.github.io/nova-flix/catalog.json`.
+- `CatalogRepository.kt` fetches the feed with `If-None-Match` / `If-Modified-Since`, caches the JSON in `files/catalog_cache.json`, and auto-refreshes on launch only when the cache is missing or older than 24 hours. Manual refresh lives in Profile. On a 304 it just updates the timestamp.
+- The seed catalog remains as an offline fallback if a fetch fails with no cache.
 - It does **not** download video files or extract protected media. Playback uses the official YouTube/Vimeo embeds.
+- `HtmlCatalogParser.kt` remains for parser parity/tests only; the release flow does not hit the site from the APK.
 
 An optional server-side scraper at `scraper/scrape.py` (standard-library Python) produces a full snapshot for inspection or future hosting:
 

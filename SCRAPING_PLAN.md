@@ -6,20 +6,20 @@ The owner confirmed permission for catalog ingestion on 2026-12-24. This covers 
 
 ## Architecture (current implementation)
 
-Android app (`CatalogRepository` + `HtmlCatalogParser`):
+Centralized ingest (GitHub Actions + `scraper/scrape.py`):
 
-- Fetches the public catalog routes `/features`, `/new`, `/shorts` and `/series` directly over HTTPS from the app.
-- Polite cadence: 750 ms between routes, at most three attempts per route on failure, one refresh per user tap or first launch.
-- Parses each `a.classList="card"` block into a `Film` record: stable `PROVIDER:videoId` bookmark ID, title, creator, genres, description, score, view count, thumbnail, canonical page URL, official source URL and official embed URL.
-- Deduplicates by provider + video ID across routes.
-- Stores the parsed catalog JSON in app-private storage (`files/catalog_cache.json`), migrated from the earlier SharedPreferences cache. Cache is read off the main thread.
-- Playback never proxies or downloads media; the WebView loads the official YouTube/Vimeo embed only.
-
-Server-side ingest (`scraper/scrape.py`):
-
-- Standard-library Python CLI, same routes and parsing rules.
-- Writes a full snapshot `scraper/catalog.json` for offline inspection or future hosting.
+- `.github/workflows/update-catalog.yml` runs `scraper/scrape.py` every 6 hours at :17 UTC and on manual dispatch.
+- Polite cadence: 1.5 s + jitter between routes, 2 s backoff, 429 `Retry-After` handling, stop on 401/403/404.
+- `scraper/validate.py` rejects missing required fields, invalid platforms, duplicate provider+video IDs, fewer than 500 films, or a film-count drop over 40% vs the previous published catalog.
+- Successful runs force-push a single-commit `catalog` branch; GitHub Pages serves it at `https://seyhakk.github.io/nova-flix/catalog.json`.
 - Latest snapshot: 20,417 deduplicated films (19,758 YouTube, 659 Vimeo), 0 missing creators, 0 missing thumbnails.
+
+Android app (`CatalogRepository`):
+
+- Never scrapes the site. Downloads only the published JSON feed with `If-None-Match` / `If-Modified-Since`.
+- Refreshes automatically on launch only if the cache is missing or older than 24 hours; manual refresh in Profile.
+- Caches the feed in `files/catalog_cache.json` and reads/parses off the main thread.
+- Playback never proxies or downloads media; the WebView loads the official YouTube/Vimeo embed only.
 
 ## Sources used
 
