@@ -27,19 +27,22 @@ jobs:
       - name: Scrape public catalog routes
         run: python -I scraper/scrape.py --output catalog.json
 
+      - name: Filter catalog to AI movies and videos
+        run: python -I scraper/filter.py catalog.json --output filtered.json --report
+
       - name: Fetch previous published catalog
         run: |
           curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/catalog/catalog.json" -o previous.json || echo "No previous catalog yet"
 
       - name: Validate catalog
-        run: python -I scraper/validate.py catalog.json --previous previous.json
+        run: python -I scraper/validate.py filtered.json --previous previous.json
 
       - name: Publish catalog branch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p publish
-          cp catalog.json publish/catalog.json
+          cp filtered.json publish/catalog.json
           cd publish
           git init -q -b catalog
           git config user.name "github-actions[bot]"

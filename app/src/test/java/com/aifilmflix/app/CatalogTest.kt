@@ -10,7 +10,10 @@ class CatalogTest {
         val migrated = migrateBookmarks(keys)
         assertEquals(setOf("YOUTUBE:3eYnXsVlSt0", "YOUTUBE:wZIwOFP3G0I", "unknown"), migrated)
         assertEquals(migrated, migrateBookmarks(migrated))
-        assertEquals(setOf("YOUTUBE:wZIwOFP3G0I", "unknown"), toggleBookmark(migrated, seedCatalog.films.first()))
+        assertEquals(
+            setOf("YOUTUBE:3eYnXsVlSt0", "YOUTUBE:nwfqf2VP7Eo", "YOUTUBE:wZIwOFP3G0I", "unknown"),
+            toggleBookmark(migrated, seedCatalog.films.first())
+        )
     }
 
     @Test fun bookmarksSurviveTitleChangesAndDistinguishProviders() {
@@ -24,10 +27,10 @@ class CatalogTest {
 
     @Test fun discoverIncludesFeaturedAndSupportsCombinedSearch() {
         assertEquals(seedCatalog.films, discover(seedCatalog, "", null))
-        assertEquals("Reborn Mech Beast", discover(seedCatalog, "  cINE dROP ", "Sci-fi").single().title)
-        assertEquals(seedCatalog.films.first(), discover(seedCatalog, "mech", null).single())
-        assertEquals("Dackalti", discover(seedCatalog, "comedy", "Drama").single().title)
-        assertTrue(discover(seedCatalog, "Youth", "Comedy").isEmpty())
+        assertEquals("NOMADS", discover(seedCatalog, "  d4 - studios ", "Sci-fi").single().title)
+        assertEquals(seedCatalog.films.first(), discover(seedCatalog, "nomads", null).single())
+        assertEquals("The Merman Who Loved A Human", discover(seedCatalog, "merman", "Fantasy").single().title)
+        assertTrue(discover(seedCatalog, "NOMADS", "Horror").isEmpty())
         assertTrue(seedCatalog.genres.all { discover(seedCatalog, "", it).isNotEmpty() })
     }
 

@@ -8,11 +8,12 @@ The owner confirmed permission for catalog ingestion on 2026-12-24. This covers 
 
 Centralized ingest (GitHub Actions + `scraper/scrape.py`):
 
-- `.github/workflows/update-catalog.yml` runs `scraper/scrape.py` every 6 hours at :17 UTC and on manual dispatch.
+- `.github/workflows/update-catalog.yml` runs `scraper/scrape.py` and `scraper/filter.py` every 6 hours at :17 UTC and on manual dispatch.
 - Polite cadence: 1.5 s + jitter between routes, 2 s backoff, 429 `Retry-After` handling, stop on 401/403/404.
-- `scraper/validate.py` rejects missing required fields, invalid platforms, duplicate provider+video IDs, fewer than 500 films, or a film-count drop over 40% vs the previous published catalog.
+- `scraper/filter.py` removes Indian-language/regional films and Indian/Pakistani creators, documentaries, music, trailers/tutorials/reviews/news/tool promos and real-world footage, keeping AI movies and videos. It writes the same JSON shape with an updated `count` and prints a drop report.
+- `scraper/validate.py` rejects missing required fields, invalid platforms, duplicate provider+video IDs, fewer than 500 films, a `count`/films mismatch, or a film-count drop over 40% vs the previous published catalog.
 - Successful runs force-push a single-commit `catalog` branch; GitHub Pages serves it at `https://seyhakk.github.io/nova-flix/catalog.json`.
-- Latest snapshot: 20,417 deduplicated films (19,758 YouTube, 659 Vimeo), 0 missing creators, 0 missing thumbnails.
+- Latest filtered snapshot: 14,022 AI movies/videos (13,395 YouTube, 627 Vimeo), 0 missing creators, 0 missing thumbnails, filtered from 20,417 raw entries.
 
 Android app (`CatalogRepository`):
 
@@ -29,19 +30,19 @@ Only public catalog HTML routes linked from the site navigation. No `/api/`, hid
 
 ```json
 {
-  "id": "YOUTUBE:Y-MMGe3wRhE",
-  "title": "Dackalti",
-  "creator": "South Ki Cinema",
+  "id": "aifilmflix:nomads",
+  "title": "NOMADS",
+  "creator": "D4 - Studios",
   "platform": "youtube",
-  "videoId": "Y-MMGe3wRhE",
-  "genres": ["comedy"],
-  "thumbnail": "https://i.ytimg.com/vi/Y-MMGe3wRhE/hqdefault.jpg",
-  "sourceUrl": "https://www.youtube.com/watch?v=Y-MMGe3wRhE",
-  "embedUrl": "https://www.youtube.com/embed/Y-MMGe3wRhE?playsinline=1&rel=0",
-  "canonicalUrl": "https://aifilmflix.com/watch/dackalti",
-  "description": "…",
-  "score": 9.7,
-  "views": 78000000
+  "videoId": "nwfqf2VP7Eo",
+  "genres": ["sci-fi"],
+  "thumbnail": "https://i.ytimg.com/vi/nwfqf2VP7Eo/hqdefault.jpg",
+  "sourceUrl": "https://www.youtube.com/watch?v=nwfqf2VP7Eo",
+  "embedUrl": "https://www.youtube.com/embed/nwfqf2VP7Eo?playsinline=1&rel=0",
+  "canonicalUrl": "https://aifilmflix.com/watch/nomads",
+  "description": "A quiet, slow-burn sci-fi journey about two wanderers and the world between destinations.",
+  "score": null,
+  "views": 3100
 }
 ```
 

@@ -113,18 +113,31 @@ internal fun parseCatalogFeed(json: String): CatalogFeed {
 
 internal val seedCatalog = CatalogFeed(
     films = listOf(
-        Film("3eYnXsVlSt0", "Reborn Mech Beast", "Cine Drop", listOf("Sci-fi")),
-        Film("Y-MMGe3wRhE", "Dackalti", "South Ki Cinema", listOf("Comedy", "Drama")),
-        Film("spSE0TwrlAE", "Daring Rakhwala", "South Ki Cinema", listOf("Action", "Drama")),
-        Film("wZIwOFP3G0I", "Youth", "South Ki Cinema", listOf("Action", "Drama")),
-        Film("r4Af3HJfHXI", "The Real Don Return", "South Ki Cinema", listOf("Action", "Crime", "Drama")),
-        Film("kL1yJ2Ai18Y", "Shivam", "South Ki Cinema", listOf("Action", "Drama")),
-        Film("O-P5cn-UEZA", "Love Action Dhamaka", "South Ki Cinema", listOf("Romance", "Action")),
-        Film("OqkIlpCMGrs", "Mahaveer No.1", "South Ki Cinema", listOf("Action", "Drama")),
-        Film("XQBO9wGKJU8", "Nafrat Ki Aandhi", "South Ki Cinema", listOf("Action", "Thriller"))
+        Film("nwfqf2VP7Eo", "NOMADS", "D4 - Studios", listOf("Sci-fi")),
+        Film("cO4s9ebGDOo", "The Last Sun-Eater: A Story of Betrayal and the Dying Light", "MP Entertainment", listOf("Sci-fi")),
+        Film("FskY7GVzwkQ", "AFTERFALL", "FaintLight Films", listOf("Sci-fi")),
+        Film("3wAKPwTqoIA", "The Phone", "The Dread Tapes", listOf("Horror")),
+        Film("P0IBbSaTj68", "The Merman Who Loved A Human", "Cinema Fictions", listOf("Fantasy")),
+        Film("Y86JZtNnZPM", "ICE PLANET", "AiO Films", listOf("Sci-fi")),
+        Film("agSrdYQwp2g", "THE OPERATOR", "EpicFrame Studios", listOf("Sci-fi")),
+        Film("6N1-LUBrWIY", "The Last Viking: Army of the Dead", "Epic AI Films", listOf("Horror")),
+        Film("gLy44nVSleo", "The Sentient", "Ad Astra Production", listOf("Sci-fi"))
     ),
     source = "https://aifilmflix.com/",
     generatedAt = null
+)
+
+// Title keys saved by older builds (before bookmark IDs were provider-prefixed).
+private val legacyBookmarkTitles = mapOf(
+    "Reborn Mech Beast" to "YOUTUBE:3eYnXsVlSt0",
+    "Dackalti" to "YOUTUBE:Y-MMGe3wRhE",
+    "Daring Rakhwala" to "YOUTUBE:spSE0TwrlAE",
+    "Youth" to "YOUTUBE:wZIwOFP3G0I",
+    "The Real Don Return" to "YOUTUBE:r4Af3HJfHXI",
+    "Shivam" to "YOUTUBE:kL1yJ2Ai18Y",
+    "Love Action Dhamaka" to "YOUTUBE:O-P5cn-UEZA",
+    "Mahaveer No.1" to "YOUTUBE:OqkIlpCMGrs",
+    "Nafrat Ki Aandhi" to "YOUTUBE:XQBO9wGKJU8"
 )
 
 internal fun discover(catalog: CatalogFeed, query: String, genre: String?): List<Film> {
@@ -143,6 +156,7 @@ internal fun dailyPick(catalog: CatalogFeed, date: LocalDate): Film {
 
 internal fun migrateBookmarks(keys: Set<String>, catalog: CatalogFeed = seedCatalog): Set<String> {
     val oldTitles = (catalog.films + seedCatalog.films).associate { it.title to it.bookmarkId } +
+        legacyBookmarkTitles +
         ("Age of Kingdoms: The Last King of Men" to "YOUTUBE:3eYnXsVlSt0")
     return keys.mapTo(mutableSetOf()) { oldTitles[it] ?: it }
 }

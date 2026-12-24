@@ -13,7 +13,7 @@ Native Kotlin/Jetpack Compose film discovery app, Android 8.0 (API 26) and later
 
 The app no longer scrapes the site from the device. A GitHub Action refreshes the catalog centrally and publishes a static feed; the APK only downloads that feed.
 
-- `.github/workflows/update-catalog.yml` scrapes `/features`, `/new`, `/shorts`, and `/series` every 6 hours at :17 UTC, validates the result, and force-pushes a single-commit `catalog` branch.
+- `.github/workflows/update-catalog.yml` scrapes `/features`, `/new`, `/shorts`, and `/series` every 6 hours at :17 UTC, runs `scraper/filter.py` to remove Indian-language/regional films, documentaries, music, trailers/tutorials and other non-AI-film entries, validates the result, and force-pushes a single-commit `catalog` branch.
 - GitHub Pages serves the feed at `https://seyhakk.github.io/nova-flix/catalog.json`.
 - `CatalogRepository.kt` fetches the feed with `If-None-Match` / `If-Modified-Since`, caches the JSON in `files/catalog_cache.json`, and auto-refreshes on launch only when the cache is missing or older than 24 hours. Manual refresh lives in Profile. On a 304 it just updates the timestamp.
 - The seed catalog remains as an offline fallback if a fetch fails with no cache.
@@ -24,15 +24,16 @@ An optional server-side scraper at `scraper/scrape.py` (standard-library Python)
 
 ```powershell
 python -I scraper\scrape.py --output scraper\catalog.json
+python -I scraper\filter.py scraper\catalog.json --output scraper\filtered.json --report
 ```
 
-The latest snapshot contains 20,417 deduplicated films: 19,758 YouTube and 659 Vimeo entries.
+The latest filtered snapshot contains 14,022 AI movies/videos: 13,395 YouTube and 627 Vimeo entries (filtered from 20,417 raw entries).
 
 Owner permission for this ingestion was confirmed on 2026-12-24. Operational rules are documented in `SCRAPING_PLAN.md`.
 
 ## Automated catalog updates (GitHub Actions)
 
-`.github/workflows/update-catalog.yml` runs `scraper/scrape.py` every 6 hours at :17 UTC (and on manual dispatch), validates the result with `scraper/validate.py`, then force-pushes a single-commit `catalog` branch containing `catalog.json`. This keeps the published feed at a stable URL without growing repository history:
+`.github/workflows/update-catalog.yml` runs `scraper/scrape.py` and `scraper/filter.py` every 6 hours at :17 UTC (and on manual dispatch), validates the result with `scraper/validate.py`, then force-pushes a single-commit `catalog` branch containing `catalog.json`. This keeps the published feed at a stable URL without growing repository history:
 
 ```text
 https://raw.githubusercontent.com/<owner>/<repo>/catalog/catalog.json

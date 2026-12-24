@@ -32,6 +32,8 @@ def main() -> int:
 
     count = len(films)
     problems: list[str] = []
+    if payload.get("count") != count:
+        problems.append(f"count field {payload.get('count')!r} does not match {count} films")
     seen: set[str] = set()
     platforms = {"youtube": 0, "vimeo": 0}
     missing_creator = missing_thumb = 0
