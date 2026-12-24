@@ -1,6 +1,18 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="48dp" android:height="48dp" android:viewportWidth="56" android:viewportHeight="56">
-    <path android:fillColor="#A37BFF" android:pathData="M5,42 L5,14 Q5,6 12,9 L43,26 L35,34 L15,23 L15,42 Q10,49 5,42 Z" />
-    <path android:fillColor="#F66BAF" android:pathData="M15,23 L25,28.5 L25,36 L39,28 L25,20 L25,10 L49,24 Q54,28 49,32 L22,48 Q15,51 15,43 Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M42,3 Q43,11 50,12 Q43,13 42,21 Q41,13 34,12 Q41,11 42,3 Z" />
+    <!-- Nova N: left stem, diagonal, right stem -->
+    <path android:pathData="M14,42 L14,14 L42,42 L42,14"
+        android:strokeWidth="6.5" android:strokeLineCap="round" android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear"
+                android:startX="14" android:startY="14" android:endX="42" android:endY="42">
+                <item android:offset="0" android:color="#FFC1A5FF" />
+                <item android:offset="1" android:color="#FFF784BD" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Nova sparkle -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M46,3 Q47,10 54,11 Q47,12 46,19 Q45,12 38,11 Q45,10 46,3 Z" />
 </vector>
