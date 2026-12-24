@@ -1,0 +1,88 @@
+package com.aifilmflix.app
+
+import java.time.LocalDate
+import org.junit.Assert.*
+import org.junit.Test
+
+class CatalogTest {
+    @Test fun oldBookmarksKeepTheSameVideos() {
+        val keys = setOf("Age of Kingdoms: The Last King of Men", "Youth", "YOUTUBE:wZIwOFP3G0I", "unknown")
+        val migrated = migrateBookmarks(keys)
+        assertEquals(setOf("YOUTUBE:3eYnXsVlSt0", "YOUTUBE:wZIwOFP3G0I", "unknown"), migrated)
+        assertEquals(migrated, migrateBookmarks(migrated))
+        assertEquals(setOf("YOUTUBE:wZIwOFP3G0I", "unknown"), toggleBookmark(migrated, seedCatalog.films.first()))
+    }
+
+    @Test fun bookmarksSurviveTitleChangesAndDistinguishProviders() {
+        assertEquals(seedCatalog.films.size, seedCatalog.films.map { it.bookmarkId }.distinct().size)
+        val youtube = seedCatalog.films.first().copy(videoId = "12345678901")
+        val vimeo = Film(youtube.videoId, youtube.title, youtube.channel, youtube.genres, VideoProvider.VIMEO)
+        val saved = toggleBookmark(toggleBookmark(emptySet(), youtube), vimeo)
+        assertEquals(setOf(vimeo.bookmarkId), toggleBookmark(saved, youtube.copy(title = "Corrected")))
+        assertEquals("https://player.vimeo.com/video/12345678901?playsinline=1", vimeo.embedUrl)
+    }
+
+    @Test fun discoverIncludesFeaturedAndSupportsCombinedSearch() {
+        assertEquals(seedCatalog.films, discover(seedCatalog, "", null))
+        assertEquals("Reborn Mech Beast", discover(seedCatalog, "  cINE dROP ", "Sci-fi").single().title)
+        assertEquals(seedCatalog.films.first(), discover(seedCatalog, "mech", null).single())
+        assertEquals("Dackalti", discover(seedCatalog, "comedy", "Drama").single().title)
+        assertTrue(discover(seedCatalog, "Youth", "Comedy").isEmpty())
+        assertTrue(seedCatalog.genres.all { discover(seedCatalog, "", it).isNotEmpty() })
+    }
+
+    @Test fun recommendationRotatesOncePerDay() {
+        val start = LocalDate.of(2026, 12, 31)
+        val picks = seedCatalog.films.indices.map { dailyPick(seedCatalog, start.plusDays(it.toLong())) }
+        assertEquals(seedCatalog.films.toSet(), picks.toSet())
+        assertEquals(dailyPick(seedCatalog, start), dailyPick(seedCatalog, start.plusDays(seedCatalog.films.size.toLong())))
+    }
+
+    @Test fun parserReadsScrapedFeed() {
+        val json = """
+            {"source":"https://aifilmflix.com","generatedAt":"2026-12-24T00:00:00Z","films":[
+              {"id":"aifilmflix:demo","title":"Demo Film","creator":"Creator","platform":"youtube",
+               "videoId":"abcdefghijk","genres":["action","drama"],
+               "thumbnail":"https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",
+               "sourceUrl":"https://www.youtube.com/watch?v=abcdefghijk",
+               "embedUrl":"https://www.youtube.com/embed/abcdefghijk?playsinline=1&rel=0",
+               "canonicalUrl":"https://aifilmflix.com/watch/demo","description":"A test description",
+               "score":9.1,"views":1200000}
+            ]}
+        """.trimIndent()
+        val feed = parseCatalogFeed(json)
+        assertEquals(1, feed.films.size)
+        val film = feed.films.single()
+        assertEquals("Demo Film", film.title)
+        assertEquals("Creator", film.channel)
+        assertEquals(listOf("action", "drama"), film.genres)
+        assertEquals(1_200_000L, film.views)
+        assertEquals(9.1, film.score!!, 0.001)
+        assertEquals("YOUTUBE:abcdefghijk", film.bookmarkId)
+    }
+
+    @Test fun parserReadsCardHtml() {
+        val html = """
+            <html><body><a class="card" href="/watch/dackalti" data-slug="dackalti"
+              data-genres="comedy" data-embed="https://www.youtube.com/embed/Y-MMGe3wRhE"
+              data-platform="youtube" data-title="Dackalti" data-creator="South Ki Cinema">
+              <div class="card-media"><img src="https://i.ytimg.com/vi/Y-MMGe3wRhE/hqdefault.jpg">
+              <span class="badge">Feature</span><span class="score">9.7</span></div>
+              <div class="card-body"><h3 class="card-title">Dackalti</h3>
+              <p class="card-meta">South Ki Cinema · Comedy</p>
+              <p class="card-log">Starring &amp; more</p>
+              <p class="card-foot"><span class="card-views">78M views</span></p></div>
+            </a></body></html>
+        """.trimIndent()
+        val films = parseCatalogHtml(html)
+        assertEquals(1, films.size)
+        val film = films.single()
+        assertEquals("Dackalti", film.title)
+        assertEquals("South Ki Cinema", film.channel)
+        assertEquals(listOf("Comedy"), film.genres)
+        assertEquals("Y-MMGe3wRhE", film.videoId)
+        assertEquals("Starring & more", film.description)
+        assertEquals(78_000_000L, film.views)
+        assertEquals(9.7, film.score!!, 0.001)
+    }
+}
