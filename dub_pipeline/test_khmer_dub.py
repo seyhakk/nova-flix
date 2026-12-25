@@ -58,7 +58,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         kd.write_wav(out / "km.wav", track)
-        manifest = {"key": "bilibili:BVtest", "language": "km", "audioFile": "km.wav"}
+        manifest = {"key": "youtube:test", "language": "km", "audioFile": "km.wav"}
         (out / "dub.json").write_text(json.dumps(manifest), encoding="utf-8")
         assert "OPENROUTER_API_KEY" not in (out / "dub.json").read_text(encoding="utf-8")
     print("khmer dub tests OK")

@@ -1,6 +1,6 @@
 # Nova Flix • Android preview 0.3.0
 
-Native Kotlin/Jetpack Compose film discovery app, Android 8.0 (API 26) and later. The Nova Flix name and graphic are temporary. Only the provider player uses a WebView. The AI Film Flix and Juxiaoman links open externally from Profile.
+Native Kotlin/Jetpack Compose film discovery app, Android 8.0 (API 26) and later. The Nova Flix name and graphic are temporary. Only the provider player uses a WebView. The AI Film Flix link opens externally from Profile.
 
 ## Preview scope
 
@@ -13,12 +13,11 @@ Native Kotlin/Jetpack Compose film discovery app, Android 8.0 (API 26) and later
 
 The app no longer scrapes the site from the device. A GitHub Action refreshes the catalog centrally and publishes a static feed; the APK only downloads that feed.
 
-- `.github/workflows/update-catalog.yml` scrapes `/features`, `/new`, `/shorts`, and `/series` every 6 hours at :17 UTC, runs `scraper/filter.py` to remove Indian-language/regional films, documentaries, music, trailers/tutorials and other non-AI-film entries, then scrapes the public Juxiaoman sitemap/category/drama/episode pages with `scraper/scrape_juxiaoman.py`, merges both with `scraper/merge.py`, validates the result, and force-pushes a single-commit `catalog` branch.
-- Juxiaoman ingestion is incremental: unchanged episode entries are reused from the previous published catalog, so only new episode pages are fetched. Its 12 categories map to bilingual genre labels such as `重生 · Rebirth`.
+- `.github/workflows/update-catalog.yml` scrapes `/features`, `/new`, `/shorts`, and `/series` every 6 hours at :17 UTC, runs `scraper/filter.py` to remove Indian-language/regional films, documentaries, music, trailers/tutorials and other non-AI-film entries, merges with `scraper/merge.py`, validates the result, and force-pushes a single-commit `catalog` branch.
 - GitHub Pages serves the feed at `https://seyhakk.github.io/nova-flix/catalog.json`.
 - `CatalogRepository.kt` fetches the feed with `If-None-Match` / `If-Modified-Since`, caches the JSON in `files/catalog_cache.json`, and auto-refreshes on launch only when the cache is missing or older than 24 hours. Manual refresh lives in Profile. On a 304 it just updates the timestamp.
 - The seed catalog remains as an offline fallback if a fetch fails with no cache.
-- It does **not** download video files or extract protected media. Playback uses the official YouTube/Vimeo/Bilibili embeds.
+- It does **not** download video files or extract protected media. Playback uses the official YouTube and Vimeo embeds.
 - `HtmlCatalogParser.kt` remains for parser parity/tests only; the release flow does not hit the site from the APK.
 
 Optional server-side scrapers (standard-library Python) produce a full snapshot for inspection or future hosting:
@@ -26,13 +25,12 @@ Optional server-side scrapers (standard-library Python) produce a full snapshot 
 ```powershell
 python -I scraper\scrape.py --output scraper\catalog.json
 python -I scraper\filter.py scraper\catalog.json --output scraper\filtered.json --report
-python -I scraper\scrape_juxiaoman.py --previous previous.json --output juxiaoman.json
-python -I scraper\merge.py scraper\filtered.json juxiaoman.json --output merged.json
+python -I scraper\merge.py scraper\filtered.json --output merged.json
 ```
 
-The latest filtered snapshot contains 14,140 AI movies/videos: 13,510 YouTube and 630 Vimeo entries (filtered from 20,546 raw entries), plus 1,830 Bilibili episodes from 153 Juxiaoman dramas across all 12 categories.
+The latest filtered snapshot contains 14,140 AI movies/videos: 13,510 YouTube and 630 Vimeo entries (filtered from 20,546 raw entries).
 
-Owner permission for AI Film Flix ingestion was confirmed on 2026-12-24. Juxiaoman is read only through its public sitemap and page routes (no `/api/` or `/pages/`); rights remain with the original Bilibili authors. Operational rules are documented in `SCRAPING_PLAN.md`.
+Owner permission for AI Film Flix ingestion was confirmed on 2026-12-24. Operational rules are documented in `SCRAPING_PLAN.md`.
 
 ## Automated catalog updates (GitHub Actions)
 
@@ -50,7 +48,7 @@ Metadata availability does not guarantee embeddability or availability in a part
 
 ## Khmer dubs (server-side pipeline)
 
-Official YouTube/Vimeo/Bilibili embeds cannot be rewritten or have their audio captured, so Khmer dubs are generated outside the APK and only audio/subtitle URLs are attached to the catalog entry.
+Official YouTube/Vimeo embeds cannot be rewritten or have their audio captured, so Khmer dubs are generated outside the APK and only audio/subtitle URLs are attached to the catalog entry.
 
 - `.github/workflows/generate-khmer-dub.yml` is manual dispatch. Supply `platform`, `video_id`, `subtitle_url` (HTTPS SRT/VTT) and optional title/language/translation model.
 - `dub_pipeline/khmer_dub.py` translates cues to Khmer (when `source_lang` is not `km`), synthesizes each cue with OpenRouter free speech models (`fish-audio/s3-pro:free`, then `fish-audio/s2.1-pro-free:free`; omit `voice`), places speech on a 44.1 kHz mono timeline, and writes `km.wav`, `km.vtt` and `dub.json`.
@@ -71,7 +69,7 @@ It is read from `OPENROUTER_API_KEY` at runtime and is never written into the AP
 
 ```powershell
 $env:OPENROUTER_API_KEY = "<your key>" # current shell only
-python -I dub_pipeline\khmer_dub.py --input sample.srt --output-dir out --platform bilibili --video-id BV1jxdUY1Eh5 --source-lang en
+python -I dub_pipeline\khmer_dub.py --input sample.srt --output-dir out --platform youtube --video-id nwfqf2VP7Eo --source-lang en
 python -I dub_pipeline\test_khmer_dub.py
 ```
 
@@ -79,12 +77,11 @@ WAV output is large; for many episodes move `khmer/` to object storage (or trans
 
 ## Khmer dub playback (YouTube and Vimeo)
 
-For catalog films that have a `khmer.audioUrl` and use YouTube or Vimeo, the app now:
+For catalog films that have a `khmer.audioUrl`, the app:
 
 - loads `app/src/main/assets/player.html` through `WebViewAssetLoader` so the provider iframe is controlled by the YouTube IFrame API or Vimeo Player API;
 - mutes the provider player and plays the Khmer track with native `MediaPlayer`, seeking to the provider time on play, pause and drift over 500 ms;
-- defaults to **Khmer dub** and offers a **Original audio** switch, with automatic fallback to the original if the Khmer audio fails to load;
-- leaves Bilibili direct embeds unchanged until a source video/rights path is available.
+- defaults to **Khmer dub** and offers a **Original audio** switch, with automatic fallback to the original if the Khmer audio fails to load.
 
 Ads, provider-side domain restrictions and severe buffering can still interrupt sync; verify on-device with a real YouTube and Vimeo title before release.
 

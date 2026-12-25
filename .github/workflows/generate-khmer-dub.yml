@@ -6,10 +6,9 @@ on:
       platform:
         description: "Source platform"
         required: true
-        default: bilibili
+        default: youtube
         type: choice
         options:
-          - bilibili
           - youtube
           - vimeo
       video_id:

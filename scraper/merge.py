@@ -1,4 +1,4 @@
-"""Merge the filtered AI Film Flix catalog with Juxiaoman episodes."""
+"""Merge catalog sources into one deduplicated feed."""
 from __future__ import annotations
 
 import argparse

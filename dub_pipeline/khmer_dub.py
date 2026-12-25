@@ -354,7 +354,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Generate a Khmer dub track from an SRT/VTT transcript.")
     parser.add_argument("--input", type=Path, required=True, help="Source .srt or .vtt file")
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--platform", default="bilibili")
+    parser.add_argument("--platform", default="youtube")
     parser.add_argument("--video-id", required=True)
     parser.add_argument("--title", default="")
     parser.add_argument("--source-lang", choices=("auto", "en", "km"), default="auto")

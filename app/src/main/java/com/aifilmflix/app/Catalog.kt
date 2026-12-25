@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 
-internal enum class VideoProvider(val label: String) { YOUTUBE("YouTube"), VIMEO("Vimeo"), BILIBILI("Bilibili") }
+internal enum class VideoProvider(val label: String) { YOUTUBE("YouTube"), VIMEO("Vimeo") }
 
 internal data class KhmerDub(
     val audioUrl: String,
@@ -37,12 +37,10 @@ internal data class Film(
     val sourceUrl = sourceUrlOverride ?: when (provider) {
         VideoProvider.YOUTUBE -> "https://www.youtube.com/watch?v=$videoId"
         VideoProvider.VIMEO -> "https://vimeo.com/$videoId"
-        VideoProvider.BILIBILI -> "https://www.bilibili.com/video/$videoId"
     }
     val embedUrl = embedUrlOverride ?: when (provider) {
         VideoProvider.YOUTUBE -> "https://www.youtube.com/embed/$videoId?playsinline=1&rel=0"
         VideoProvider.VIMEO -> "https://player.vimeo.com/video/$videoId?playsinline=1"
-        VideoProvider.BILIBILI -> "https://player.bilibili.com/player.html?bvid=$videoId&autoplay=0"
     }
 }
 
@@ -102,7 +100,6 @@ internal fun parseCatalogFeed(json: String): CatalogFeed {
             val title = item.optString("title").takeIf { it.isNotBlank() } ?: continue
             val provider = when (item.optString("platform").lowercase()) {
                 "vimeo" -> VideoProvider.VIMEO
-                "bilibili" -> VideoProvider.BILIBILI
                 else -> VideoProvider.YOUTUBE
             }
             val genres = buildList {

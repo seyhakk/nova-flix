@@ -64,27 +64,6 @@ class CatalogTest {
         assertEquals("YOUTUBE:abcdefghijk", film.bookmarkId)
     }
 
-    @Test fun parserReadsBilibiliEpisodesWithProviderUrls() {
-        val json = """
-            {"source":"https://aifilmflix.com + https://juxiaoman.com","films":[
-              {"id":"juxiaoman:dengtianyushou:ep1","title":"登天御兽 · 第1集","creator":"大一动漫",
-               "platform":"bilibili","videoId":"BV1jxdUY1Eh5","genres":["重生 · Rebirth"],
-               "thumbnail":"https://juxiaoman.com/static/covers/dengtianyushou.jpg",
-               "sourceUrl":"https://www.bilibili.com/video/BV1jxdUY1Eh5",
-               "embedUrl":"https://player.bilibili.com/player.html?isOutside=true&aid=1&bvid=BV1jxdUY1Eh5&cid=2&p=1",
-               "canonicalUrl":"https://juxiaoman.com/ju/dengtianyushou/ep1/",
-               "description":"Test","score":null,"views":91313000}
-            ]}
-        """.trimIndent()
-        val film = parseCatalogFeed(json).films.single()
-        assertEquals(VideoProvider.BILIBILI, film.provider)
-        assertEquals("BILIBILI:BV1jxdUY1Eh5", film.bookmarkId)
-        assertEquals("https://www.bilibili.com/video/BV1jxdUY1Eh5", film.sourceUrl)
-        assertTrue(film.embedUrl.contains("cid=2"))
-        assertEquals(91_313_000L, film.views)
-        assertEquals(listOf("重生 · Rebirth"), film.genres)
-    }
-
     @Test fun parserReadsKhmerDubOnYoutubeAndVimeo() {
         val json = """
             {"source":"https://aifilmflix.com","films":[

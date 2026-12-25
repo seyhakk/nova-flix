@@ -66,8 +66,7 @@ private fun share(context: Context, film: Film) {
 @Composable
 internal fun FilmPlayerScreen(film: Film, saved: Boolean, onBack: () -> Unit, onToggleSave: () -> Unit) {
     val context = LocalContext.current
-    val supportsDub = film.khmer != null &&
-        (film.provider == VideoProvider.YOUTUBE || film.provider == VideoProvider.VIMEO)
+    val supportsDub = film.khmer != null
     var useKhmer by remember(film.bookmarkId) { mutableStateOf(supportsDub) }
     var audioNotice by remember(film.bookmarkId) { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -211,8 +210,7 @@ private fun playerWrapperUrl(film: Film): String {
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun OfficialPlayer(film: Film, useKhmer: Boolean, onKhmerFailed: (String) -> Unit) {
-    val supportsDub = film.khmer != null &&
-        (film.provider == VideoProvider.YOUTUBE || film.provider == VideoProvider.VIMEO)
+    val supportsDub = film.khmer != null
     if (supportsDub) {
         DubbedPlayer(film, useKhmer, onKhmerFailed)
     } else {
@@ -277,13 +275,8 @@ private fun DirectPlayer(film: Film) {
                             }
                             observer.value = listener
                             lifecycle.addObserver(listener)
-                            // Direct YouTube embeds identify the app by its package name;
-                            // Bilibili's outside-player accepts the source site's referer.
-                            val referer = if (film.provider == VideoProvider.BILIBILI) {
-                                "https://juxiaoman.com/"
-                            } else {
-                                "https://${context.packageName}/"
-                            }
+                            // Direct provider embeds identify the app by its package name.
+                            val referer = "https://${context.packageName}/"
                             loadUrl(film.embedUrl, mapOf("Referer" to referer))
                         }
                     },
