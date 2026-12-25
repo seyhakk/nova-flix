@@ -264,9 +264,14 @@ private fun DirectPlayer(film: Film) {
                             webChromeClient = chrome
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                    if (!request.isForMainFrame || request.url.toString() == film.embedUrl) return false
+                                    if (!request.isForMainFrame) return false
+                                    val url = request.url.toString()
+                                    if (url == film.embedUrl) return false
+                                    if (film.provider == VideoProvider.JY987 &&
+                                        url.startsWith("https://jy987.com/") && url.contains("/embed")
+                                    ) return false
                                     if (request.hasGesture() && request.url.scheme == "https") {
-                                        openLink(context, request.url.toString())
+                                        openLink(context, url)
                                     }
                                     return true
                                 }
@@ -293,10 +298,10 @@ private fun DirectPlayer(film: Film) {
                             observer.value = listener
                             lifecycle.addObserver(listener)
                             // Direct provider embeds identify the app by its package name.
-                            val referer = if (film.provider == VideoProvider.CLIFF) {
-                                "https://watchcliff.com/"
-                            } else {
-                                "https://${context.packageName}/"
+                            val referer = when (film.provider) {
+                                VideoProvider.CLIFF -> "https://watchcliff.com/"
+                                VideoProvider.JY987 -> "https://jy987.com/"
+                                else -> "https://${context.packageName}/"
                             }
                             loadUrl(film.embedUrl, mapOf("Referer" to referer))
                         }

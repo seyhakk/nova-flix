@@ -222,6 +222,7 @@ private fun HomeScreen(
     val continueRow = continueWatching(feed, progress)
     val khmerRow = filmsWithKhmer(feed)
     val cliffRow = cliffSeriesPicks(feed)
+    val jy987Row = jy987SeriesPicks(feed)
     val ratedRow = topRated(feed)
     val viewedRow = mostViewed(feed)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp),
@@ -278,6 +279,18 @@ private fun HomeScreen(
                 SmartShelf(
                     title = "CLIFF series",
                     films = cliffRow,
+                    saved = saved,
+                    progress = progress,
+                    toggle = toggle,
+                    openDetails = openDetails
+                )
+            }
+        }
+        if (jy987Row.isNotEmpty()) {
+            item {
+                SmartShelf(
+                    title = "JY987 series",
+                    films = jy987Row,
                     saved = saved,
                     progress = progress,
                     toggle = toggle,
@@ -401,6 +414,7 @@ internal fun ProviderBadge(provider: VideoProvider, modifier: Modifier = Modifie
         VideoProvider.YOUTUBE -> Color(0xFFE53935)
         VideoProvider.VIMEO -> Color(0xFF1E88E5)
         VideoProvider.CLIFF -> Color(0xFF8E5BFF)
+        VideoProvider.JY987 -> Color(0xFFF59E0B)
     }
     Text(
         provider.name,
@@ -560,7 +574,7 @@ private fun ProfileScreen(
             Text(if (refreshing) "Refreshing catalog…" else "Refresh catalog")
         }
         refreshError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
-        Text("The app refreshes public catalog metadata, titles, thumbnails and official provider links. Videos stay with YouTube, Vimeo and CLIFF and are never downloaded.", color = NovaColors.onSurfaceVariant, fontSize = 13.sp)
+        Text("The app refreshes public catalog metadata, titles, thumbnails and official provider links. Videos stay with YouTube, Vimeo, CLIFF and JY987 and are never downloaded.", color = NovaColors.onSurfaceVariant, fontSize = 13.sp)
         OutlinedButton(onClick = openCatalog) {
             Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp)); Text("Visit AI Film Flix")

@@ -35,7 +35,7 @@ def main() -> int:
     if payload.get("count") != count:
         problems.append(f"count field {payload.get('count')!r} does not match {count} films")
     seen: set[str] = set()
-    platforms = {"youtube": 0, "vimeo": 0, "cliff": 0}
+    platforms = {"youtube": 0, "vimeo": 0, "cliff": 0, "jy987": 0}
     missing_creator = missing_thumb = 0
 
     for index, film in enumerate(films):
@@ -84,7 +84,7 @@ def main() -> int:
             print(f"WARN: could not read previous catalog: {exc}", file=sys.stderr)
 
     print(
-        f"COUNT={count} PLATFORMS=youtube:{platforms['youtube']},vimeo:{platforms['vimeo']},cliff:{platforms['cliff']} "
+        f"COUNT={count} PLATFORMS=youtube:{platforms['youtube']},vimeo:{platforms['vimeo']},cliff:{platforms['cliff']},jy987:{platforms['jy987']} "
         f"MISSING_CREATOR={missing_creator} MISSING_THUMB={missing_thumb}"
     )
     if problems:

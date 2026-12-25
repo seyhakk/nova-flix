@@ -4,7 +4,7 @@ Native Kotlin/Jetpack Compose film discovery app, Android 8.0 (API 26) and later
 
 ## Preview scope
 
-- Home: featured film with Play/Details actions, smart shelves (Continue watching, Khmer dubbed, CLIFF series, Top rated, Most watched), genre shortcuts and a rotating daily pick.
+- Home: featured film with Play/Details actions, smart shelves (Continue watching, Khmer dubbed, CLIFF series, JY987 series, Top rated, Most watched), genre shortcuts and a rotating daily pick.
 - Detail: backdrop hero, provider and Khmer badges, title/channel/score/views, synopsis, local playback progress, Watch/Save actions, CLIFF episode list, external provider link and “More like this”.
 - Discover: search by title, channel or genre and combine with a genre filter. Saved and Discover use adaptive grids. Cards show provider and Khmer-dub badges.
 - Saved: local SharedPreferences bookmarks keyed by provider and video ID, including migration of the old title-based entries. No video download or offline playback.
@@ -20,6 +20,8 @@ The app no longer scrapes the site from the device. A GitHub Action refreshes th
 - The seed catalog remains as an offline fallback if a fetch fails with no cache.
 - It does **not** download video files or extract protected media. Playback uses the official YouTube and Vimeo embeds and the CLIFF watch page.
 - `scraper/scrape_cliff.py` reads CLIFF's public catalog (`https://watchcliff.com/api/catalog?locale=en` and `/api/works/<slug>?locale=en`) and adds free, non-adult, non-teaser episodes. Paid, unreleased and adult-verification episodes are skipped, and BL works are capped at 5 (`--max-bl-works`) because most of CLIFF's free catalog is BL.
+- `scraper/scrape_jy987.py` reads jy987.com category pages with `state=completed` and verifies the detail-page `状态：已完结` before adding a work. Ongoing cards (`更新至...集`) are skipped. By default it takes the top 5 completed works from each non-borderline category (`--max-works-per-category`) and expands every episode; `cabian` is excluded unless passed explicitly.
+- JY987 episode playback uses the site's public `/embed?episode=第-N-集` iframe (single-episode works use `/embed` without the query) inside the video-only WebView. The embed page contains only the third-party ABPlayer iframe.
 - `HtmlCatalogParser.kt` remains for parser parity/tests only; the release flow does not hit the site from the APK.
 
 Optional server-side scrapers (standard-library Python) produce a full snapshot for inspection or future hosting:
@@ -30,7 +32,7 @@ python -I scraper\filter.py scraper\catalog.json --output scraper\filtered.json 
 python -I scraper\merge.py scraper\filtered.json --output merged.json
 ```
 
-The latest snapshot contains 14,168 AI movies/videos: 13,510 YouTube, 630 Vimeo and 28 CLIFF episode entries (5 BL works plus all non-BL CLIFF works), filtered from 20,546 raw AI Film Flix entries plus CLIFF's free catalog.
+The latest snapshot contains 14,168 AI movies/videos: 13,510 YouTube, 630 Vimeo and 28 CLIFF episode entries (5 BL works plus all non-BL CLIFF works), filtered from 20,546 raw AI Film Flix entries plus CLIFF's free catalog; the JY987 completed-only scraper adds up to 40 works / 1,760 episodes per run with the default limits.
 
 Owner permission for AI Film Flix ingestion was confirmed on 2026-12-24. Operational rules are documented in `SCRAPING_PLAN.md`.
 
@@ -78,6 +80,8 @@ python -I dub_pipeline\test_khmer_dub.py
 
 WAV output is large; for many episodes move `khmer/` to object storage (or transcode to MP3) instead of keeping every file on the `catalog` branch. Do not publish derivative audio for a title unless its rights holder permits it.
 
+JY987 Khmer-dub research: jy987 pages expose no subtitle/VTT/SRT tracks. The episode embed points at ABPlayer, which loads an AES-128 HLS `smart.m3u8`; the segment key and `.ts` segments are publicly reachable and decrypt to standard MPEG-TS. A viable pipeline is: resolve the embed iframe, parse `#EXT-X-KEY`/segments, decrypt with AES-128-CBC and the playlist IV, extract mono audio with ffmpeg, transcribe Chinese with an audio-input model (OpenRouter's only free audio-input model is `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`; paid options include `mistralai/voxtral-small-24b-2507` and `google/gemini-2.5-flash-lite`), then feed the SRT into the existing translation/TTS pipeline. This is not automated yet; each episode requires an ASR pass before `khmer_dub.py` can run.
+
 ## Khmer dub playback (YouTube, Vimeo and CLIFF)
 
 For catalog films that have a `khmer.audioUrl`, the app:
@@ -104,4 +108,4 @@ Debug APK: `app\build\outputs\apk\debug\app-debug.apk` (application ID `com.aifi
 1. Update over the previous debug build using the same signing key without uninstalling. Check existing bookmarks, add/remove the featured title in different tabs, then relaunch.
 2. Select a genre on Home, search, open a result and press Back. Confirm the results and filter are retained.
 3. Start playback, use provider fullscreen, rotate, press Back to exit fullscreen, then Back again to leave the player. Confirm audio stops. Test background/foreground transitions.
-4. Open a film without a network connection, reconnect and retry. Test external playback and sharing separately. Check a permitted Vimeo sample and a free CLIFF episode once available, including the Khmer audio toggle when a dub exists.
+4. Open a film without a network connection, reconnect and retry. Test external playback and sharing separately. Check a permitted Vimeo sample, a free CLIFF episode and a completed JY987 episode, including the Khmer audio toggle when a dub exists.

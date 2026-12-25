@@ -28,6 +28,19 @@ class CatalogRowsTest {
                 "other-1", "Other Work — EP.01 — Start", "Other", listOf("Comedy"),
                 provider = VideoProvider.CLIFF,
                 canonicalUrl = "https://watchcliff.com/en/work/other-work"
+            ),
+            Film(
+                "111-ep02", "JY Story — EP.02", "黄果短剧", listOf("AI Anime"),
+                provider = VideoProvider.JY987,
+                canonicalUrl = "https://jy987.com/aimanjuDetail/111.html",
+                thumbnailUrl = "https://img.example/poster.jpg"
+            ),
+            Film(
+                "111-ep01", "JY Story — EP.01", "黄果短剧", listOf("AI Anime"),
+                provider = VideoProvider.JY987,
+                canonicalUrl = "https://jy987.com/aimanjuDetail/111.html",
+                thumbnailUrl = "https://img.example/poster.jpg",
+                views = 5000L
             )
         ),
         source = "test",
@@ -36,7 +49,7 @@ class CatalogRowsTest {
 
     @Test fun smartRowsSortFilterAndLimit() {
         assertEquals(listOf("yt-top", "yt-viewed", "yt-low"), topRated(catalog).map { it.videoId })
-        assertEquals(listOf("yt-viewed", "yt-low", "yt-top"), mostViewed(catalog).map { it.videoId })
+        assertEquals(listOf("yt-viewed", "yt-low", "yt-top", "111-ep01"), mostViewed(catalog).map { it.videoId })
         assertEquals(listOf("ep-1"), filmsWithKhmer(catalog).map { it.videoId })
     }
 
@@ -50,6 +63,15 @@ class CatalogRowsTest {
         assertEquals("EP.02 — Second", episodeTwo.episodeDisplayTitle)
         val picks = cliffSeriesPicks(catalog)
         assertEquals(setOf("ep-1", "other-1"), picks.map { it.videoId }.toSet())
+    }
+
+    @Test fun jy987SeriesGroupsAndOrdersEpisodes() {
+        val episodeTwo = catalog.films.first { it.videoId == "111-ep02" }
+        assertEquals(listOf("111-ep01", "111-ep02"), cliffEpisodes(catalog, episodeTwo).map { it.videoId })
+        assertEquals("JY Story", episodeTwo.seriesTitle)
+        assertEquals(2, episodeTwo.episodeNumber)
+        assertEquals("EP.02", episodeTwo.episodeLabel)
+        assertEquals(listOf("111-ep01"), jy987SeriesPicks(catalog).map { it.videoId })
     }
 
     @Test fun similarFilmsPreferSharedGenresAndExcludeSameSeries() {

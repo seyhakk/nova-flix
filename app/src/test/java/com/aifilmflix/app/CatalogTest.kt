@@ -118,6 +118,27 @@ class CatalogTest {
         assertEquals("CLIFF:ep-1", film.bookmarkId)
     }
 
+    @Test fun parserReadsJy987Episodes() {
+        val json = """
+            {"source":"https://jy987.com/","films":[
+              {"id":"jy987:111-ep01","title":"Demo Story — EP.01","creator":"黄果短剧","platform":"jy987",
+               "videoId":"111-ep01","genres":["AI Anime","AI漫剧"],
+               "thumbnail":"https://img.example/poster.jpg",
+               "sourceUrl":"https://jy987.com/aimanju/111/episode01.html",
+               "embedUrl":"https://jy987.com/aimanju/111.html/embed?episode=%E7%AC%AC-1-%E9%9B%86",
+               "canonicalUrl":"https://jy987.com/aimanjuDetail/111.html"}
+            ]}
+        """.trimIndent()
+        val film = parseCatalogFeed(json).films.single()
+        assertEquals(VideoProvider.JY987, film.provider)
+        assertEquals("JY987:111-ep01", film.bookmarkId)
+        assertEquals("https://jy987.com/aimanju/111/episode01.html", film.sourceUrl)
+        assertEquals(
+            "https://jy987.com/aimanju/111.html/embed?episode=%E7%AC%AC-1-%E9%9B%86",
+            film.embedUrl
+        )
+    }
+
     @Test fun parserIgnoresInsecureKhmerAudioUrl() {
         val json = """
             {"source":"test","films":[

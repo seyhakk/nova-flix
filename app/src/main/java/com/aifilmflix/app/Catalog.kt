@@ -7,7 +7,8 @@ import java.time.LocalDate
 internal enum class VideoProvider(val label: String) {
     YOUTUBE("YouTube"),
     VIMEO("Vimeo"),
-    CLIFF("CLIFF")
+    CLIFF("CLIFF"),
+    JY987("JY987")
 }
 
 internal data class KhmerDub(
@@ -42,6 +43,7 @@ internal data class Film(
         VideoProvider.YOUTUBE -> "https://www.youtube.com/watch?v=$videoId"
         VideoProvider.VIMEO -> "https://vimeo.com/$videoId"
         VideoProvider.CLIFF -> "https://watchcliff.com/en/watch/$videoId"
+        VideoProvider.JY987 -> canonicalUrl ?: "https://jy987.com/"
     }
     val embedUrl = when (provider) {
         VideoProvider.YOUTUBE -> embedUrlOverride
@@ -51,6 +53,8 @@ internal data class Film(
         )
         VideoProvider.CLIFF -> embedUrlOverride
             ?: "https://watchcliff.com/en/watch/$videoId"
+        VideoProvider.JY987 -> embedUrlOverride
+            ?: "https://jy987.com/"
     }
 }
 
@@ -127,6 +131,7 @@ internal fun parseCatalogFeed(json: String): CatalogFeed {
             val provider = when (item.optString("platform").lowercase()) {
                 "vimeo" -> VideoProvider.VIMEO
                 "cliff" -> VideoProvider.CLIFF
+                "jy987" -> VideoProvider.JY987
                 else -> VideoProvider.YOUTUBE
             }
             val genres = buildList {
@@ -211,22 +216,23 @@ internal fun discover(catalog: CatalogFeed, query: String, genre: String?): List
 
 private val CLIFF_EPISODE_MARKER = Regex("\\s+[—–-]\\s+EP\\.?\\s*\\d+", RegexOption.IGNORE_CASE)
 private val EPISODE_NUMBER = Regex("\\bEP\\.?\\s*(\\d+)", RegexOption.IGNORE_CASE)
+private val EPISODE_PROVIDERS = setOf(VideoProvider.CLIFF, VideoProvider.JY987)
 
 internal val Film.seriesTitle: String
     get() {
-        if (provider != VideoProvider.CLIFF) return title
+        if (provider !in EPISODE_PROVIDERS) return title
         val match = CLIFF_EPISODE_MARKER.find(title) ?: return title
         return title.substring(0, match.range.first).trim().ifBlank { title }
     }
 
 internal val Film.seriesKey: String
-    get() = if (provider == VideoProvider.CLIFF) {
+    get() = if (provider in EPISODE_PROVIDERS) {
         canonicalUrl?.substringBefore('?')?.trimEnd('/')?.takeIf { it.isNotBlank() }
-            ?: "cliff:${seriesTitle.lowercase()}"
+            ?: "${provider.name.lowercase()}:${seriesTitle.lowercase()}"
     } else bookmarkId
 
 internal val Film.episodeNumber: Int?
-    get() = if (provider == VideoProvider.CLIFF) {
+    get() = if (provider in EPISODE_PROVIDERS) {
         EPISODE_NUMBER.find(title)?.groupValues?.getOrNull(1)?.toIntOrNull()
     } else null
 
@@ -235,23 +241,23 @@ internal val Film.episodeLabel: String?
 
 internal val Film.episodeDisplayTitle: String
     get() {
-        if (provider != VideoProvider.CLIFF) return title
+        if (provider !in EPISODE_PROVIDERS) return title
         val series = seriesTitle
         if (!title.startsWith(series)) return title
         return title.removePrefix(series).trimStart(' ', '—', '–', '-').trim().ifBlank { title }
     }
 
 internal fun cliffEpisodes(catalog: CatalogFeed, film: Film): List<Film> {
-    if (film.provider != VideoProvider.CLIFF) return listOf(film)
+    if (film.provider !in EPISODE_PROVIDERS) return listOf(film)
     val key = film.seriesKey
     return catalog.films
-        .filter { it.provider == VideoProvider.CLIFF && it.seriesKey == key }
+        .filter { it.provider == film.provider && it.seriesKey == key }
         .sortedWith(compareBy<Film> { it.episodeNumber ?: Int.MAX_VALUE }.thenBy { it.title })
 }
 
-internal fun cliffSeriesPicks(catalog: CatalogFeed, limit: Int = 20): List<Film> {
+private fun seriesPicks(catalog: CatalogFeed, provider: VideoProvider, limit: Int): List<Film> {
     return catalog.films
-        .filter { it.provider == VideoProvider.CLIFF }
+        .filter { it.provider == provider }
         .groupBy { it.seriesKey }
         .values
         .mapNotNull { episodes ->
@@ -260,6 +266,12 @@ internal fun cliffSeriesPicks(catalog: CatalogFeed, limit: Int = 20): List<Film>
         .sortedWith(compareByDescending<Film> { it.score ?: 0.0 }.thenByDescending { it.views ?: 0L }.thenBy { it.seriesTitle })
         .take(limit)
 }
+
+internal fun cliffSeriesPicks(catalog: CatalogFeed, limit: Int = 20): List<Film> =
+    seriesPicks(catalog, VideoProvider.CLIFF, limit)
+
+internal fun jy987SeriesPicks(catalog: CatalogFeed, limit: Int = 20): List<Film> =
+    seriesPicks(catalog, VideoProvider.JY987, limit)
 
 internal fun filmsWithKhmer(catalog: CatalogFeed, limit: Int = 20): List<Film> =
     catalog.films.filter { it.khmer != null }.take(limit)
@@ -288,7 +300,7 @@ internal fun similarFilms(catalog: CatalogFeed, film: Film, limit: Int = 12): Li
     return catalog.films
         .asSequence()
         .filter { it.bookmarkId != film.bookmarkId }
-        .filter { it.provider != VideoProvider.CLIFF || it.seriesKey != film.seriesKey }
+        .filter { it.provider !in EPISODE_PROVIDERS || it.seriesKey != film.seriesKey }
         .map { candidate ->
             val shared = candidate.genres.count { it.lowercase() in genres }
             candidate to shared
