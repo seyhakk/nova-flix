@@ -42,7 +42,7 @@ from khmer_dub import (  # noqa: E402
 OPENROUTER_REALTIME_URL = "wss://openrouter.ai/api/alpha/realtime"
 DEFAULT_STT_MODEL = "inworld/inworld-stt-1.5-realtime:free"
 DEFAULT_TTS_MODEL = "inworld/inworld-tts-2-flash-realtime:free"
-DEFAULT_VOICE_ID = "Ashley"
+DEFAULT_VOICE_ID = "km-KH-SreymomNeural"
 USER_AGENT = (
     "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
@@ -120,9 +120,7 @@ def resolve_embed_to_hls(embed_url: str, work: Path) -> tuple[list[Path], Path]:
     return segments, local_playlist
 
 
-def extract_audio(
-    local_playlist: Path, output_wav: Path, sample_rate: int, ffmpeg_hint: str = "ffmpeg"
-) -> None:
+def find_ffmpeg(ffmpeg_hint: str = "ffmpeg") -> str:
     ffmpeg = shutil.which(ffmpeg_hint)
     if not ffmpeg and Path(ffmpeg_hint).is_file():
         ffmpeg = ffmpeg_hint
@@ -135,6 +133,13 @@ def extract_audio(
             ffmpeg = None
     if not ffmpeg:
         raise RuntimeError(f"ffmpeg is not installed (looked for {ffmpeg_hint!r})")
+    return ffmpeg
+
+
+def extract_audio(
+    local_playlist: Path, output_wav: Path, sample_rate: int, ffmpeg_hint: str = "ffmpeg"
+) -> None:
+    ffmpeg = find_ffmpeg(ffmpeg_hint)
     command = [
         ffmpeg,
         "-y",
@@ -479,6 +484,62 @@ async def run_tts(
     return pcm_by_text, events
 
 
+async def run_microsoft_edge_tts(
+    texts: list[str],
+    *,
+    voice_id: str,
+    rate: str,
+    sample_rate: int,
+    out_dir: Path,
+    ffmpeg_hint: str,
+) -> list[bytes]:
+    """Synthesize each cue with Microsoft's Edge neural TTS voices."""
+    try:
+        import edge_tts
+    except ImportError as exc:
+        raise RuntimeError("Install edge-tts (pip install edge-tts)") from exc
+
+    ffmpeg = find_ffmpeg(ffmpeg_hint)
+    cues_dir = out_dir / "tts_cues"
+    cues_dir.mkdir(parents=True, exist_ok=True)
+    pcm_chunks: list[bytes] = []
+    for index, text in enumerate(texts):
+        print(f"[microsoft-tts {index + 1}/{len(texts)}] voice={voice_id} chars={len(text)}", flush=True)
+        mp3_path = cues_dir / f"cue_{index + 1:03d}.mp3"
+        pcm_path = cues_dir / f"cue_{index + 1:03d}.pcm"
+        communicate = edge_tts.Communicate(text, voice_id, rate=rate)
+        await communicate.save(str(mp3_path))
+        subprocess.run(
+            [
+                ffmpeg,
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                str(mp3_path),
+                "-f",
+                "s16le",
+                "-acodec",
+                "pcm_s16le",
+                "-ar",
+                str(sample_rate),
+                "-ac",
+                "1",
+                str(pcm_path),
+            ],
+            check=True,
+        )
+        pcm = pcm_path.read_bytes()
+        if len(pcm) % 2:
+            pcm = pcm[:-1]
+        if len(pcm) < 100:
+            raise RuntimeError(f"Microsoft TTS returned too little audio for cue {index + 1}")
+        pcm_chunks.append(pcm)
+        print(f"  -> {len(pcm)} PCM bytes", flush=True)
+    return pcm_chunks
+
+
 async def async_main(args: argparse.Namespace) -> int:
     raw_key = os.environ.get("OPENROUTER_API_KEY", "")
     key = raw_key.replace("﻿", "").strip().strip('"').strip("'")
@@ -543,15 +604,26 @@ async def async_main(args: argparse.Namespace) -> int:
         print(f"  -> {cue.khmer}", flush=True)
     (out_dir / "km.vtt").write_text(build_vtt(cues), encoding="utf-8")
 
-    pcm_list, _ = await run_tts(
-        [cue.khmer or cue.text for cue in cues],
-        key,
-        model=args.tts_model,
-        voice_id=args.voice_id,
-        language=args.tts_language,
-        sample_rate=SAMPLE_RATE,
-        out_dir=out_dir,
-    )
+    tts_texts = [cue.khmer or cue.text for cue in cues]
+    if args.tts_provider == "edge":
+        pcm_list = await run_microsoft_edge_tts(
+            tts_texts,
+            voice_id=args.voice_id,
+            rate=args.tts_rate,
+            sample_rate=SAMPLE_RATE,
+            out_dir=out_dir,
+            ffmpeg_hint=args.ffmpeg,
+        )
+    else:
+        pcm_list, _ = await run_tts(
+            tts_texts,
+            key,
+            model=args.tts_model,
+            voice_id=args.voice_id,
+            language=args.tts_language,
+            sample_rate=SAMPLE_RATE,
+            out_dir=out_dir,
+        )
     pcm_by_index = {cue.index: pcm for cue, pcm in zip(cues, pcm_list)}
     track, duration_ms = assemble_timeline(cues, pcm_by_index)
     write_wav(out_dir / "km.wav", track)
@@ -562,8 +634,10 @@ async def async_main(args: argparse.Namespace) -> int:
         "embedUrl": args.embed_url,
         "language": "km",
         "sttModel": args.stt_model,
-        "ttsModel": args.tts_model,
+        "ttsProvider": args.tts_provider,
+        "ttsModel": "microsoft-edge-tts" if args.tts_provider == "edge" else args.tts_model,
         "voiceId": args.voice_id,
+        "ttsRate": args.tts_rate,
         "ttsLanguage": args.tts_language,
         "sourceLanguage": "zh",
         "translationModel": args.translate_model,
@@ -593,8 +667,10 @@ def main() -> int:
     parser.add_argument("--video-id", default="402272694071-ep01")
     parser.add_argument("--out-dir", type=Path, default=Path("out_jy"))
     parser.add_argument("--stt-model", default=DEFAULT_STT_MODEL)
+    parser.add_argument("--tts-provider", choices=("edge", "inworld"), default="edge")
     parser.add_argument("--tts-model", default=DEFAULT_TTS_MODEL)
     parser.add_argument("--voice-id", default=DEFAULT_VOICE_ID)
+    parser.add_argument("--tts-rate", default="+0%")
     parser.add_argument("--stt-language", default="zh")
     parser.add_argument("--tts-language", default="km")
     parser.add_argument("--translate-model", default=DEFAULT_TRANSLATE_MODEL)

@@ -19,9 +19,9 @@ on:
         default: "5"
         type: string
       voice_id:
-        description: "Inworld TTS voice ID"
+        description: "Microsoft Khmer TTS voice ID"
         required: true
-        default: "Ashley"
+        default: "km-KH-SreymomNeural"
         type: string
 
 concurrency:
@@ -39,13 +39,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install WebSocket client and ffmpeg binary
-        run: pip install "websockets>=14" imageio-ffmpeg
+      - name: Install WebSocket client, ffmpeg binary and Microsoft TTS client
+        run: pip install "websockets>=14" imageio-ffmpeg edge-tts
 
       - name: Check ffmpeg
         run: python -I -c "import imageio_ffmpeg, subprocess; print(imageio_ffmpeg.get_ffmpeg_exe()); subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-version'], check=True, stdout=subprocess.DEVNULL)"
 
-      - name: Run STT, translation and TTS
+      - name: Run STT, translation and Microsoft TTS
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           EMBED_URL: ${{ inputs.embed_url }}
@@ -61,6 +61,7 @@ jobs:
             --embed-url "$EMBED_URL" \
             --video-id "$VIDEO_ID" \
             --out-dir out_jy \
+            --tts-provider edge \
             --voice-id "$VOICE_ID" \
             "${EXTRA[@]}"
 
