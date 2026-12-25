@@ -88,6 +88,24 @@ class CatalogTest {
         assertTrue(film.khmer!!.audioUrl.startsWith("https://"))
     }
 
+    @Test fun parserReadsCliffEpisodes() {
+        val json = """
+            {"source":"https://watchcliff.com/","films":[
+              {"id":"cliff:ep-1","title":"Demo Work — EP.01","creator":"Demo Channel","platform":"cliff",
+               "videoId":"ep-1","genres":["BL"],
+               "thumbnail":"https://watchcliff.com/api/assets/ep1",
+               "sourceUrl":"https://watchcliff.com/en/watch/ep-1",
+               "embedUrl":"https://watchcliff.com/en/watch/ep-1",
+               "canonicalUrl":"https://watchcliff.com/en/work/demo-work"}
+            ]}
+        """.trimIndent()
+        val film = parseCatalogFeed(json).films.single()
+        assertEquals(VideoProvider.CLIFF, film.provider)
+        assertEquals("https://watchcliff.com/en/watch/ep-1", film.sourceUrl)
+        assertEquals("https://watchcliff.com/en/watch/ep-1", film.embedUrl)
+        assertEquals("CLIFF:ep-1", film.bookmarkId)
+    }
+
     @Test fun parserIgnoresInsecureKhmerAudioUrl() {
         val json = """
             {"source":"test","films":[

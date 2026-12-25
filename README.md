@@ -17,7 +17,8 @@ The app no longer scrapes the site from the device. A GitHub Action refreshes th
 - GitHub Pages serves the feed at `https://seyhakk.github.io/nova-flix/catalog.json`.
 - `CatalogRepository.kt` fetches the feed with `If-None-Match` / `If-Modified-Since`, caches the JSON in `files/catalog_cache.json`, and auto-refreshes on launch only when the cache is missing or older than 24 hours. Manual refresh lives in Profile. On a 304 it just updates the timestamp.
 - The seed catalog remains as an offline fallback if a fetch fails with no cache.
-- It does **not** download video files or extract protected media. Playback uses the official YouTube and Vimeo embeds.
+- It does **not** download video files or extract protected media. Playback uses the official YouTube and Vimeo embeds and the CLIFF watch page.
+- `scraper/scrape_cliff.py` reads CLIFF's public catalog (`https://watchcliff.com/api/catalog?locale=en` and `/api/works/<slug>?locale=en`) and adds free, non-adult, non-teaser episodes. Paid, unreleased and adult-verification episodes are skipped.
 - `HtmlCatalogParser.kt` remains for parser parity/tests only; the release flow does not hit the site from the APK.
 
 Optional server-side scrapers (standard-library Python) produce a full snapshot for inspection or future hosting:
@@ -28,7 +29,7 @@ python -I scraper\filter.py scraper\catalog.json --output scraper\filtered.json 
 python -I scraper\merge.py scraper\filtered.json --output merged.json
 ```
 
-The latest filtered snapshot contains 14,140 AI movies/videos: 13,510 YouTube and 630 Vimeo entries (filtered from 20,546 raw entries).
+The latest snapshot contains 14,750 AI movies/videos: 13,510 YouTube, 630 Vimeo and 610 CLIFF episode entries (filtered from 20,546 raw AI Film Flix entries plus CLIFF's free catalog).
 
 Owner permission for AI Film Flix ingestion was confirmed on 2026-12-24. Operational rules are documented in `SCRAPING_PLAN.md`.
 
@@ -48,9 +49,10 @@ Metadata availability does not guarantee embeddability or availability in a part
 
 ## Khmer dubs (server-side pipeline)
 
-Official YouTube/Vimeo embeds cannot be rewritten or have their audio captured, so Khmer dubs are generated outside the APK and only audio/subtitle URLs are attached to the catalog entry.
+Provider playback cannot have its audio captured by the APK, so Khmer dubs are generated outside the APK and only audio/subtitle URLs are attached to the catalog entry.
 
-- `.github/workflows/generate-khmer-dub.yml` is manual dispatch. Supply `platform`, `video_id`, `subtitle_url` (HTTPS SRT/VTT) and optional title/language/translation model.
+- `.github/workflows/generate-khmer-dub.yml` is manual dispatch. Supply `platform` (`youtube`, `vimeo` or `cliff`), `video_id`, `subtitle_url` (HTTPS SRT/VTT; leave blank for CLIFF) and optional title/language/translation model.
+- For `platform=cliff` with no `subtitle_url`, `dub_pipeline/cliff_subtitle.py` calls the public CLIFF playback endpoint for the episode and downloads its English (or Korean) WebVTT subtitle.
 - `dub_pipeline/khmer_dub.py` translates cues to Khmer (when `source_lang` is not `km`), synthesizes each cue with OpenRouter free speech models (`fish-audio/s3-pro:free`, then `fish-audio/s2.1-pro-free:free`; omit `voice`), places speech on a 44.1 kHz mono timeline, and writes `km.wav`, `km.vtt` and `dub.json`.
 - `heygen/heygen-voice-1-turbo:free` rejects Khmer (`does not support the detected language (km)`) and is not used.
 - `meta-llama/llama-3.3-70b-instruct` is the default translation model because free chat models were rate-limited or returned empty/non-Khmer output during testing; free fallbacks are attempted automatically. A Khmer transcript skips translation entirely (`--source-lang km`).
@@ -75,15 +77,16 @@ python -I dub_pipeline\test_khmer_dub.py
 
 WAV output is large; for many episodes move `khmer/` to object storage (or transcode to MP3) instead of keeping every file on the `catalog` branch. Do not publish derivative audio for a title unless its rights holder permits it.
 
-## Khmer dub playback (YouTube and Vimeo)
+## Khmer dub playback (YouTube, Vimeo and CLIFF)
 
 For catalog films that have a `khmer.audioUrl`, the app:
 
-- loads `app/src/main/assets/player.html` through `WebViewAssetLoader` so the provider iframe is controlled by the YouTube IFrame API or Vimeo Player API;
-- mutes the provider player and plays the Khmer track with native `MediaPlayer`, seeking to the provider time on play, pause and drift over 500 ms;
+- loads `app/src/main/assets/player.html` through `WebViewAssetLoader` for YouTube/Vimeo, so the provider iframe is controlled by the YouTube IFrame API or Vimeo Player API;
+- loads CLIFF's official watch page in the WebView and injects `app/src/main/assets/cliff_bridge.js` to mute the page `<video>`, expose `setKhmerMode`, and report play/time/duration;
+- plays the Khmer track with native `MediaPlayer`, seeking to the provider time on play, pause and drift over 500 ms;
 - defaults to **Khmer dub** and offers a **Original audio** switch, with automatic fallback to the original if the Khmer audio fails to load.
 
-Ads, provider-side domain restrictions and severe buffering can still interrupt sync; verify on-device with a real YouTube and Vimeo title before release.
+Ads, provider-side domain restrictions, paywalls and severe buffering can still interrupt sync; verify on-device with a real YouTube, Vimeo and CLIFF title before release.
 
 ## Build and unit tests
 
@@ -100,4 +103,4 @@ Debug APK: `app\build\outputs\apk\debug\app-debug.apk` (application ID `com.aifi
 1. Update over the previous debug build using the same signing key without uninstalling. Check existing bookmarks, add/remove the featured title in different tabs, then relaunch.
 2. Select a genre on Home, search, open a result and press Back. Confirm the results and filter are retained.
 3. Start playback, use provider fullscreen, rotate, press Back to exit fullscreen, then Back again to leave the player. Confirm audio stops. Test background/foreground transitions.
-4. Open a film without a network connection, reconnect and retry. Test external playback and sharing separately. Check a permitted Vimeo sample once available.
+4. Open a film without a network connection, reconnect and retry. Test external playback and sharing separately. Check a permitted Vimeo sample and a free CLIFF episode once available, including the Khmer audio toggle when a dub exists.

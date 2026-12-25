@@ -11,13 +11,15 @@ on:
         options:
           - youtube
           - vimeo
+          - cliff
       video_id:
-        description: "Catalog videoId (e.g. BV1jxdUY1Eh5)"
+        description: "Catalog videoId (e.g. YouTube ID or CLIFF episode UUID)"
         required: true
         type: string
       subtitle_url:
-        description: "HTTPS URL to an SRT/VTT transcript for this video"
-        required: true
+        description: "HTTPS URL to an SRT/VTT transcript; leave blank for CLIFF to fetch its public subtitle"
+        required: false
+        default: ""
         type: string
       title:
         description: "Optional display title for the manifest"
@@ -57,17 +59,23 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Download subtitle
+      - name: Resolve subtitle
         env:
+          PLATFORM: ${{ inputs.platform }}
+          VIDEO_ID: ${{ inputs.video_id }}
           SUBTITLE_URL: ${{ inputs.subtitle_url }}
         run: |
           set -euo pipefail
-          case "$SUBTITLE_URL" in
-            https://*) ;;
-            *) echo "subtitle_url must be https://" >&2; exit 1 ;;
-          esac
           mkdir -p input
-          curl -fsSL --proto '=https' --tlsv1.2 --max-filesize 5242880 "$SUBTITLE_URL" -o input/subtitle.srt
+          if [ "$PLATFORM" = "cliff" ] && [ -z "$SUBTITLE_URL" ]; then
+            python -I dub_pipeline/cliff_subtitle.py --video-id "$VIDEO_ID" --output input/subtitle.srt
+          else
+            case "$SUBTITLE_URL" in
+              https://*) ;;
+              *) echo "subtitle_url must be https:// for non-CLIFF sources" >&2; exit 1 ;;
+            esac
+            curl -fsSL --proto '=https' --tlsv1.2 --max-filesize 5242880 "$SUBTITLE_URL" -o input/subtitle.srt
+          fi
           test -s input/subtitle.srt
 
       - name: Generate Khmer dub

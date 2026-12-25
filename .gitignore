@@ -15,6 +15,7 @@ Thumbs.db
 
 # Generated catalog outputs
 /catalog.json
+/cliff.json
 /scraper/catalog.json
 /filtered.json
 /merged.json

@@ -357,7 +357,7 @@ private fun ProfileScreen(
             Text(if (refreshing) "Refreshing catalog…" else "Refresh catalog")
         }
         refreshError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
-        Text("The app refreshes public catalog metadata, titles, thumbnails and official provider links. Videos stay with YouTube and Vimeo and are never downloaded.", color = NovaColors.onSurfaceVariant, fontSize = 13.sp)
+        Text("The app refreshes public catalog metadata, titles, thumbnails and official provider links. Videos stay with YouTube, Vimeo and CLIFF and are never downloaded.", color = NovaColors.onSurfaceVariant, fontSize = 13.sp)
         OutlinedButton(onClick = openCatalog) {
             Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp)); Text("Visit AI Film Flix")

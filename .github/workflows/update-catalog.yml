@@ -2,7 +2,7 @@ name: Update catalog
 
 on:
   schedule:
-    # every 6 hours at :17 UTC (4 polite requests per run)
+    # every 6 hours at :17 UTC
     - cron: "17 */6 * * *"
   workflow_dispatch:
 
@@ -16,7 +16,7 @@ permissions:
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
@@ -31,11 +31,14 @@ jobs:
       - name: Scrape public catalog routes
         run: python -I scraper/scrape.py --output catalog.json
 
+      - name: Scrape CLIFF public catalog
+        run: python -I scraper/scrape_cliff.py --output cliff.json
+
       - name: Filter catalog to AI movies and videos
         run: python -I scraper/filter.py catalog.json --output filtered.json --report
 
       - name: Merge catalog sources
-        run: python -I scraper/merge.py filtered.json --output merged.json
+        run: python -I scraper/merge.py filtered.json cliff.json --output merged.json
 
       - name: Apply published Khmer dubs
         run: |

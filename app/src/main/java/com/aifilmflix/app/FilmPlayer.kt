@@ -276,7 +276,11 @@ private fun DirectPlayer(film: Film) {
                             observer.value = listener
                             lifecycle.addObserver(listener)
                             // Direct provider embeds identify the app by its package name.
-                            val referer = "https://${context.packageName}/"
+                            val referer = if (film.provider == VideoProvider.CLIFF) {
+                                "https://watchcliff.com/"
+                            } else {
+                                "https://${context.packageName}/"
+                            }
                             loadUrl(film.embedUrl, mapOf("Referer" to referer))
                         }
                     },
@@ -320,7 +324,17 @@ private fun DubbedPlayer(film: Film, useKhmer: Boolean, onKhmerFailed: (String) 
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
             .build()
     }
-    val wrapperUrl = remember(film.bookmarkId) { playerWrapperUrl(film) }
+    val isCliff = film.provider == VideoProvider.CLIFF
+    val wrapperUrl = remember(film.bookmarkId) {
+        if (isCliff) film.embedUrl else playerWrapperUrl(film)
+    }
+    val cliffBridgeJs = remember(context) {
+        if (isCliff) {
+            runCatching {
+                context.assets.open("cliff_bridge.js").bufferedReader().use { it.readText() }
+            }.getOrNull()
+        } else null
+    }
     val currentOnKhmerFailed by rememberUpdatedState(onKhmerFailed)
     val audioPlayerState = remember { mutableStateOf<MediaPlayer?>(null) }
     var audioPrepared by remember { mutableStateOf(false) }
@@ -453,10 +467,24 @@ private fun DubbedPlayer(film: Film, useKhmer: Boolean, onKhmerFailed: (String) 
                                     if (!request.isForMainFrame) return false
                                     val url = request.url.toString()
                                     if (url.startsWith("https://appassets.androidplatform.net/")) return false
+                                    if (isCliff && url == film.embedUrl) return false
                                     if (request.hasGesture() && request.url.scheme == "https") openLink(viewContext, url)
                                     return true
                                 }
-                                override fun onPageFinished(view: WebView, url: String) { pageLoaded = true }
+                                override fun onPageFinished(view: WebView, url: String) {
+                                    val bridge = cliffBridgeJs
+                                    if (isCliff && bridge != null) {
+                                        view.evaluateJavascript(bridge) {
+                                            pageLoaded = true
+                                            view.evaluateJavascript(
+                                                "window.setKhmerMode(${if (useKhmer) "true" else "false"});",
+                                                null
+                                            )
+                                        }
+                                    } else {
+                                        pageLoaded = true
+                                    }
+                                }
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                                     if (request.isForMainFrame) failed = true
                                 }
@@ -478,7 +506,11 @@ private fun DubbedPlayer(film: Film, useKhmer: Boolean, onKhmerFailed: (String) 
                             }
                             observer.value = listener
                             lifecycle.addObserver(listener)
-                            loadUrl(wrapperUrl)
+                            if (isCliff) {
+                                loadUrl(wrapperUrl, mapOf("Referer" to "https://watchcliff.com/"))
+                            } else {
+                                loadUrl(wrapperUrl)
+                            }
                         }
                     },
                     update = { webViewState.value = it },
