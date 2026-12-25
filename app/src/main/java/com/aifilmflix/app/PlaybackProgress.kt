@@ -171,6 +171,17 @@ internal fun formatDuration(ms: Long): String {
     else "%d:%02d".format(minutes, seconds)
 }
 
+internal fun formatWatchTime(ms: Long): String {
+    val totalMinutes = (ms / 60_000L).coerceAtLeast(0L)
+    val hours = totalMinutes / 60L
+    val minutes = totalMinutes % 60L
+    return when {
+        hours > 0L && minutes > 0L -> "${hours}h ${minutes}m"
+        hours > 0L -> "${hours}h"
+        else -> "${minutes}m"
+    }
+}
+
 internal fun formatCount(value: Long): String = when {
     value >= 1_000_000_000L -> String.format(Locale.US, "%.1fB", value / 1_000_000_000.0)
     value >= 1_000_000L -> String.format(Locale.US, "%.1fM", value / 1_000_000.0)

@@ -2,6 +2,7 @@ package com.aifilmflix.app
 
 import android.content.Context
 import android.os.Bundle
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -32,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -49,10 +51,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlin.random.Random
 
 private val NovaDarkColors = darkColorScheme(
     background = Color(0xFF0D0B14), surface = Color(0xFF17131F),
@@ -106,6 +112,9 @@ private fun NovaFlixApp() {
         var feed by remember { mutableStateOf(seedCatalog) }
         var refreshing by remember { mutableStateOf(false) }
         var refreshError by remember { mutableStateOf<String?>(null) }
+        var shuffleSeed by remember { mutableStateOf(System.nanoTime()) }
+        var watchTimeMs by remember { mutableStateOf(prefs.getLong("watch_time_ms", 0L)) }
+        val lifecycleOwner = LocalLifecycleOwner.current
         LaunchedEffect(prefs) {
             if (saved != original) prefs.edit().putStringSet("watchlist", saved).apply()
         }
@@ -133,6 +142,10 @@ private fun NovaFlixApp() {
                 refreshError = error.message ?: "Could not refresh catalog"
             }
             refreshing = false
+            shuffleSeed = System.nanoTime()
+        }
+        LaunchedEffect(refreshError) {
+            refreshError?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
         }
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -146,6 +159,39 @@ private fun NovaFlixApp() {
         val screens = rememberSaveableStateHolder()
         val selected = selectedId?.let { feed.filmsById[it] ?: seedCatalog.filmsById[it] }
         val playing = playingId?.let { feed.filmsById[it] ?: seedCatalog.filmsById[it] }
+
+        fun addWatchTime(elapsedMs: Long) {
+            val safe = elapsedMs.coerceIn(0L, 4 * 60 * 60 * 1000L)
+            if (safe <= 0L) return
+            watchTimeMs += safe
+            prefs.edit().putLong("watch_time_ms", watchTimeMs).apply()
+        }
+        DisposableEffect(playing != null, lifecycleOwner) {
+            val lifecycle = lifecycleOwner.lifecycle
+            var startedAt = if (playing != null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                SystemClock.elapsedRealtime()
+            } else 0L
+            fun flush() {
+                if (startedAt == 0L) return
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                startedAt = 0L
+                addWatchTime(elapsed)
+            }
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> {
+                        if (playing != null && startedAt == 0L) startedAt = SystemClock.elapsedRealtime()
+                    }
+                    Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> flush()
+                    else -> Unit
+                }
+            }
+            lifecycle.addObserver(observer)
+            onDispose {
+                lifecycle.removeObserver(observer)
+                flush()
+            }
+        }
 
         fun toggle(film: Film) {
             saved = toggleBookmark(saved, film)
@@ -218,9 +264,35 @@ private fun NovaFlixApp() {
                     Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                         screens.SaveableStateProvider(tab.name) {
                             when (tab) {
-                                Tab.Home -> HomeScreen(feed, saved, progress, ::toggle, ::openDetails, ::play, ::browse)
+                                Tab.Home -> HomeScreen(
+                                    feed = feed,
+                                    saved = saved,
+                                    progress = progress,
+                                    history = history,
+                                    watchTimeMs = watchTimeMs,
+                                    shuffleSeed = shuffleSeed,
+                                    refreshing = refreshing,
+                                    onRefresh = ::refreshCatalog,
+                                    toggle = ::toggle,
+                                    openDetails = ::openDetails,
+                                    play = ::play,
+                                    browse = ::browse,
+                                    openSettings = { tab = Tab.Settings }
+                                )
                                 Tab.Recommend -> RecommendScreen(feed, saved, ::toggle, ::openDetails, ::play)
-                                Tab.Discover -> DiscoverScreen(feed, query, { query = it }, genre, { genre = it }, saved, ::toggle, ::openDetails)
+                                Tab.Discover -> DiscoverScreen(
+                                    feed = feed,
+                                    query = query,
+                                    onQuery = { query = it },
+                                    genre = genre,
+                                    onGenre = { genre = it },
+                                    shuffleSeed = shuffleSeed,
+                                    refreshing = refreshing,
+                                    onRefresh = ::refreshCatalog,
+                                    saved = saved,
+                                    toggle = ::toggle,
+                                    watch = ::openDetails
+                                )
                                 Tab.Settings -> SettingsScreen(
                                     feed = feed,
                                     saved = saved,
@@ -257,9 +329,6 @@ private fun NovaFlixApp() {
                                             Toast.LENGTH_LONG
                                         ).show()
                                     },
-                                    refreshing = refreshing,
-                                    refreshError = refreshError,
-                                    onRefresh = ::refreshCatalog,
                                     browse = { browse(null) }
                                 )
                             }
@@ -294,60 +363,244 @@ private fun AppNavigation(tab: Tab, onSelect: (Tab) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeScreen(
     feed: CatalogFeed,
     saved: Set<String>,
     progress: Map<String, PlaybackProgress>,
+    history: Map<String, WatchHistoryEntry>,
+    watchTimeMs: Long,
+    shuffleSeed: Long,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
     toggle: (Film) -> Unit,
     openDetails: (Film) -> Unit,
     play: (Film) -> Unit,
-    browse: (String?) -> Unit
+    browse: (String?) -> Unit,
+    openSettings: () -> Unit
 ) {
-    val slideshow = feed.slideshowPicksCached
-    val continueRow = continueWatching(feed, progress)
+    val slideshow = remember(feed.films, shuffleSeed) {
+        feed.slideshowPicksCached.shuffled(Random(shuffleSeed))
+    }
+    val continueFilm = continueWatching(feed, progress, limit = 1).firstOrNull()
+    val lastHistoryFilm = remember(feed.films, history) {
+        history.entries.maxByOrNull { it.value.updatedAt }?.key?.let {
+            feed.filmsById[it] ?: seedCatalog.filmsById[it]
+        }
+    }
+    val similarPicks by produceState(
+        initialValue = emptyList<Film>(),
+        feed.films,
+        lastHistoryFilm?.bookmarkId
+    ) {
+        val last = lastHistoryFilm ?: return@produceState
+        value = withContext(Dispatchers.Default) { similarFilms(feed, last, 12) }
+    }
+    val khmerPicks = remember(feed.films, shuffleSeed) {
+        feed.films.asSequence()
+            .filter { it.hasPlayableKhmer }
+            .shuffled(Random(shuffleSeed))
+            .take(12)
+            .toList()
+    }
     val ratedRow = feed.topRatedPicks
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("NOVA", fontWeight = FontWeight.Black, fontSize = 23.sp, letterSpacing = 1.sp)
-                Text("FLIX", color = NovaColors.secondary, fontWeight = FontWeight.Black, fontSize = 23.sp, letterSpacing = 1.sp)
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { browse(null) }) { Icon(Icons.Default.Search, "Search films") }
-            }
-        }
-        if (slideshow.isNotEmpty()) {
+
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp)
+        ) {
             item {
-                RecommendationSlideshow(slideshow, saved, toggle, play, openDetails)
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("NOVA", fontWeight = FontWeight.Black, fontSize = 23.sp, letterSpacing = 1.sp)
+                    Text("FLIX", color = NovaColors.secondary, fontWeight = FontWeight.Black, fontSize = 23.sp, letterSpacing = 1.sp)
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = { browse(null) }) { Icon(Icons.Default.Search, "Search films") }
+                }
             }
-        }
-        if (continueRow.isNotEmpty()) {
+            if (slideshow.isNotEmpty()) {
+                item {
+                    RecommendationSlideshow(slideshow, saved, toggle, play, openDetails)
+                }
+            }
+            if (continueFilm != null) {
+                item {
+                    ContinueWatchingSection(
+                        film = continueFilm,
+                        progress = progress[continueFilm.bookmarkId] ?: PlaybackProgress(0L, 0L, 0L),
+                        onPlay = { play(continueFilm) },
+                        onDetails = { openDetails(continueFilm) },
+                        onHistory = openSettings
+                    )
+                }
+            }
             item {
-                SmartShelf(
-                    title = "Continue watching",
-                    films = continueRow,
-                    saved = saved,
-                    progress = progress,
-                    toggle = toggle,
-                    openDetails = openDetails
+                DashboardStats(
+                    watchTimeMs = watchTimeMs,
+                    savedCount = saved.size,
+                    historyCount = history.size,
+                    onOpenSettings = openSettings
                 )
             }
-        }
-        if (ratedRow.isNotEmpty()) {
-            item {
-                SmartShelf("Top picks", ratedRow, saved, progress, toggle, openDetails)
+            if (similarPicks.isNotEmpty()) {
+                item {
+                    SmartShelf("More like this", similarPicks, saved, progress, toggle, openDetails)
+                }
             }
-        }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Browse by genre", Modifier.padding(horizontal = 20.dp), fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    lazyItems(feed.genres) { genre -> SuggestionChip(onClick = { browse(genre) }, label = { Text(genre) }) }
+            if (ratedRow.isNotEmpty()) {
+                item {
+                    SmartShelf("Top picks", ratedRow, saved, progress, toggle, openDetails)
+                }
+            }
+            if (khmerPicks.isNotEmpty()) {
+                item {
+                    SmartShelf("Khmer dubbed", khmerPicks, saved, progress, toggle, openDetails)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ContinueWatchingSection(
+    film: Film,
+    progress: PlaybackProgress,
+    onPlay: () -> Unit,
+    onDetails: () -> Unit,
+    onHistory: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Continue watching", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onHistory, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text("History", fontSize = 13.sp)
+            }
+        }
+        Box(
+            Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(205.dp)
+                .clip(RoundedCornerShape(18.dp)).clickable(onClick = onPlay)
+        ) {
+            Artwork(film, Modifier.matchParentSize(), highQuality = true)
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.92f))
+            )))
+            Column(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text(
+                    film.title,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 21.sp,
+                    lineHeight = 25.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "${formatDuration(progress.timeMs)} / ${formatDuration(progress.durationMs)}",
+                    color = Color.White.copy(alpha = 0.82f),
+                    fontSize = 12.sp
+                )
+                LinearProgressIndicator(
+                    progress = { progress.fraction },
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                    color = NovaColors.secondary,
+                    trackColor = Color.White.copy(alpha = 0.22f)
+                )
+                Spacer(Modifier.height(3.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = onPlay,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White,
+                            contentColor = Color(0xFF0D0B14)
+                        )
+                    ) {
+                        Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
+                        Text("Resume", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onDetails,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                    ) {
+                        Text("Details", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardStats(
+    watchTimeMs: Long,
+    savedCount: Int,
+    historyCount: Int,
+    onOpenSettings: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            "Your dashboard",
+            Modifier.padding(horizontal = 20.dp),
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            DashboardStatCard(
+                label = "Watch time",
+                value = formatWatchTime(watchTimeMs),
+                icon = Icons.Default.Schedule,
+                modifier = Modifier.weight(1f)
+            )
+            DashboardStatCard(
+                label = "Saved",
+                value = savedCount.toString(),
+                icon = Icons.Default.Bookmark,
+                modifier = Modifier.weight(1f),
+                onClick = onOpenSettings
+            )
+            DashboardStatCard(
+                label = "History",
+                value = historyCount.toString(),
+                icon = Icons.Default.History,
+                modifier = Modifier.weight(1f),
+                onClick = onOpenSettings
+            )
+        }
+    }
+}
+
+@Composable
+private fun DashboardStatCard(
+    label: String,
+    value: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    Column(
+        modifier.clip(RoundedCornerShape(16.dp)).background(NovaColors.surface)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(icon, null, tint = NovaColors.primary, modifier = Modifier.size(19.dp))
+        Text(value, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1)
+        Text(label, color = NovaColors.onSurfaceVariant, fontSize = 11.sp, maxLines = 1)
     }
 }
 
@@ -560,12 +813,29 @@ internal fun FilmCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -> Unit, genre: String?, onGenre: (String?) -> Unit,
-                           saved: Set<String>, toggle: (Film) -> Unit, watch: (Film) -> Unit) {
+private fun DiscoverScreen(
+    feed: CatalogFeed,
+    query: String,
+    onQuery: (String) -> Unit,
+    genre: String?,
+    onGenre: (String?) -> Unit,
+    shuffleSeed: Long,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    saved: Set<String>,
+    toggle: (Film) -> Unit,
+    watch: (Film) -> Unit
+) {
     val options = remember(feed.genres) { listOf<String?>(null) + feed.genres }
-    val resultsByGenre by produceState<Map<String?, List<Film>>?>(initialValue = null, feed.films, query) {
-        value = withContext(Dispatchers.Default) { discoverByGenre(feed, query) }
+    val resultsByGenre by produceState<Map<String?, List<Film>>?>(
+        initialValue = null,
+        feed.films,
+        query,
+        shuffleSeed
+    ) {
+        value = withContext(Dispatchers.Default) { discoverByGenre(feed, query, shuffleSeed) }
     }
     val episodeCounts = feed.episodeCounts
     val selectedPage = options.indexOf(genre).let { if (it >= 0) it else 0 }
@@ -650,25 +920,31 @@ private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -
             } else if (results.isEmpty()) {
                 EmptyState("No matching films", "Clear search and filters") { onQuery(""); onGenre(null) }
             } else {
-                LazyVerticalStaggeredGrid(
-                    columns = StaggeredGridCells.Fixed(2),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalItemSpacing = 12.dp
+                PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = onRefresh,
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    staggeredItems(results, key = { it.bookmarkId }) { film ->
-                        val episodeCount = if (film.provider == VideoProvider.CLIFF || film.provider == VideoProvider.JY987) {
-                            episodeCounts[seriesCountKey(film)] ?: 1
-                        } else 1
-                        DiscoverCard(
-                            film,
-                            film.bookmarkId in saved,
-                            { toggle(film) },
-                            { watch(film) },
-                            episodeCount,
-                            discoverAspectRatio(film)
-                        )
+                    LazyVerticalStaggeredGrid(
+                        columns = StaggeredGridCells.Fixed(2),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalItemSpacing = 12.dp
+                    ) {
+                        staggeredItems(results, key = { it.bookmarkId }) { film ->
+                            val episodeCount = if (film.provider == VideoProvider.CLIFF || film.provider == VideoProvider.JY987) {
+                                episodeCounts[seriesCountKey(film)] ?: 1
+                            } else 1
+                            DiscoverCard(
+                                film,
+                                film.bookmarkId in saved,
+                                { toggle(film) },
+                                { watch(film) },
+                                episodeCount,
+                                discoverAspectRatio(film)
+                            )
+                        }
                     }
                 }
             }

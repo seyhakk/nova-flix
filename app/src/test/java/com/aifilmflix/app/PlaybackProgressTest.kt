@@ -37,6 +37,9 @@ class PlaybackProgressTest {
         assertEquals(listOf("b", "a"), continueWatching(catalog, decoded).map { it.videoId })
         assertEquals("0:30", formatDuration(30_000L))
         assertEquals("1:01:01", formatDuration(3_661_000L))
+        assertEquals("0m", formatWatchTime(0L))
+        assertEquals("45m", formatWatchTime(45 * 60_000L))
+        assertEquals("2h 5m", formatWatchTime(125 * 60_000L))
     }
 
     @Test fun watchHistoryKeepsInProgressAndCompletedEntries() {

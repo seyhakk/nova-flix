@@ -38,9 +38,6 @@ internal fun SettingsScreen(
     adsRemoved: Boolean,
     onRemoveAds: () -> Unit,
     onRestorePurchase: () -> Unit,
-    refreshing: Boolean,
-    refreshError: String?,
-    onRefresh: () -> Unit,
     browse: () -> Unit
 ) {
     val savedFilms = remember(feed.films, saved) {
@@ -197,36 +194,21 @@ internal fun SettingsScreen(
         }
 
         item {
-            SectionHeader("Catalog")
-            SettingsCard {
-                SettingsRow(
-                    icon = Icons.Default.Sync,
-                    title = if (refreshing) "Refreshing catalog…" else "Refresh catalog",
-                    subtitle = "${feed.films.size} titles loaded" +
-                        (feed.generatedAt?.let { " · Updated $it" } ?: ""),
-                    trailingView = if (refreshing) {
-                        { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
-                    } else null,
-                    onClick = if (refreshing) null else onRefresh
-                )
-            }
-            refreshError?.let {
-                Text(
-                    it,
-                    modifier = Modifier.padding(start = 4.dp, top = 8.dp),
-                    color = MaterialTheme.colorScheme.error,
-                    fontSize = 12.sp
-                )
-            }
-        }
-
-        item {
             Column(
                 Modifier.fillMaxWidth().padding(top = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("Nova Flix 0.3.0 (3)", color = NovaColors.onSurfaceVariant, fontSize = 12.sp)
+                Text(
+                    "${feed.films.size} titles · Nova Flix 0.3.0 (3)",
+                    color = NovaColors.onSurfaceVariant,
+                    fontSize = 12.sp
+                )
+                Text(
+                    "Pull down on Home or Discover to refresh the catalog.",
+                    color = NovaColors.onSurfaceVariant,
+                    fontSize = 11.sp
+                )
                 Text(
                     "Videos stay with their providers and are never downloaded.",
                     color = NovaColors.onSurfaceVariant,

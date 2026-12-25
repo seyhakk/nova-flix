@@ -308,8 +308,14 @@ internal fun discover(catalog: CatalogFeed, query: String, genre: String?): List
 }
 
 // Builds collapsed Discover results for every genre in one pass over matching films.
-internal fun discoverByGenre(catalog: CatalogFeed, query: String): Map<String?, List<Film>> {
-    val matched = discover(catalog, query, null)
+// A non-zero shuffleSeed randomizes each page while staying stable until the next refresh.
+internal fun discoverByGenre(
+    catalog: CatalogFeed,
+    query: String,
+    shuffleSeed: Long = 0L
+): Map<String?, List<Film>> {
+    val base = discover(catalog, query, null)
+    val matched = if (shuffleSeed == 0L) base else base.shuffled(kotlin.random.Random(shuffleSeed))
     val buckets = linkedMapOf<String, MutableList<Film>>()
     for (film in matched) {
         film.genres.mapNotNull(::normalizeGenre).distinct().forEach { genre ->
