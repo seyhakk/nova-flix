@@ -4,15 +4,19 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.webkit.*
+import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -84,7 +88,8 @@ internal fun FilmPlayerScreen(
                 onKhmerFailed = {
                     useKhmer = false
                     audioNotice = "Khmer audio unavailable; original audio restored."
-                }
+                },
+                onBack = onBack
             )
         }
         IconButton(
@@ -266,7 +271,8 @@ private fun OfficialPlayer(
     useKhmer: Boolean,
     startPositionMs: Long,
     onProgress: (Long, Long) -> Unit,
-    onKhmerFailed: (String) -> Unit
+    onKhmerFailed: (String) -> Unit,
+    onBack: () -> Unit
 ) {
     val supportsDub = film.khmer != null && film.provider != VideoProvider.CLIFF
     if (film.provider == VideoProvider.JY987) {
@@ -275,8 +281,154 @@ private fun OfficialPlayer(
         CliffPlayer(film)
     } else if (supportsDub) {
         DubbedPlayer(film, useKhmer, startPositionMs, onProgress, onKhmerFailed)
+    } else if (film.provider == VideoProvider.YOUTUBE) {
+        YouTubeDirectPlayer(film, onBack)
     } else {
         DirectPlayer(film)
+    }
+}
+
+private class VideoContainer(context: Context) : FrameLayout(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        val height = MeasureSpec.getSize(heightMeasureSpec)
+        val videoWidth = minOf(width, (height * 16f / 9f).toInt())
+        val videoHeight = (videoWidth * 9f / 16f).toInt()
+        getChildAt(0)?.measure(
+            MeasureSpec.makeMeasureSpec(videoWidth, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(videoHeight, MeasureSpec.EXACTLY)
+        )
+        setMeasuredDimension(width, height)
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        val width = right - left
+        val height = bottom - top
+        val videoWidth = minOf(width, (height * 16f / 9f).toInt())
+        val videoHeight = (videoWidth * 9f / 16f).toInt()
+        val child = getChildAt(0) ?: return
+        val childLeft = (width - videoWidth) / 2
+        val childTop = (height - videoHeight) / 2
+        child.layout(childLeft, childTop, childLeft + videoWidth, childTop + videoHeight)
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun YouTubeDirectPlayer(film: Film, onBack: () -> Unit) {
+    val appContext = LocalContext.current
+    val activity = LocalActivity.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val chrome = remember { FullscreenClient() }
+    FullscreenVideo(chrome)
+    var attempt by remember { mutableIntStateOf(0) }
+    var failed by remember { mutableStateOf(false) }
+    val currentOnBack by rememberUpdatedState(onBack)
+
+    DisposableEffect(film.bookmarkId, attempt, failed, activity, lifecycle) {
+        val root = activity?.window?.decorView as? android.view.ViewGroup
+        if (root == null || failed) return@DisposableEffect onDispose {}
+        val density = appContext.resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val pageUrl = directEmbedUrl(film)
+        val container = FrameLayout(appContext).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            isClickable = true
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        val webView = WebView(appContext).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.mediaPlaybackRequiresUserGesture = false
+            webChromeClient = chrome
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    val url = request.url.toString()
+                    if (!request.isForMainFrame) {
+                        return !(url.startsWith("https://www.youtube.com/embed/") ||
+                            url.startsWith("https://player.vimeo.com/"))
+                    }
+                    if (url == film.embedUrl || url == pageUrl) return false
+                    if (url.startsWith("https://www.youtube.com/embed/")) return false
+                    if (request.hasGesture() && request.url.scheme == "https") {
+                        openLink(appContext, url)
+                    }
+                    return true
+                }
+                override fun onPageFinished(view: WebView, url: String) {
+                    view.onResume()
+                    autoStartYouTube(view)
+                }
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    if (request.isForMainFrame) failed = true
+                }
+                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                    if (request.isForMainFrame) failed = true
+                }
+            }
+        }
+        val videoBox = VideoContainer(appContext)
+        videoBox.addView(webView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        container.addView(videoBox, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        val backButton = TextView(appContext).apply {
+            text = "←"
+            textSize = 24f
+            setTextColor(android.graphics.Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x99000000.toInt())
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.START).apply {
+                setMargins(dp(12), dp(40), 0, 0)
+            }
+            setOnClickListener { currentOnBack() }
+        }
+        container.addView(backButton)
+        root.addView(container)
+
+        val listener = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> webView.onPause()
+                Lifecycle.Event.ON_RESUME -> webView.onResume()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(listener)
+        webView.loadUrl(pageUrl, mapOf("Referer" to "https://${appContext.packageName}/"))
+        webView.post { webView.onResume() }
+
+        onDispose {
+            lifecycle.removeObserver(listener)
+            chrome.onHideCustomView()
+            webView.webChromeClient = null
+            webView.webViewClient = WebViewClient()
+            webView.stopLoading()
+            webView.onPause()
+            webView.destroy()
+            root.removeView(container)
+        }
+    }
+
+    if (failed) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Couldn’t load the player.", color = Color.White)
+                TextButton(onClick = { failed = false; attempt++ }) { Text("Try again") }
+            }
+        }
     }
 }
 
@@ -286,13 +438,6 @@ private fun DirectPlayer(film: Film) {
     val appContext = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val chrome = remember { FullscreenClient() }
-    val cliffCleanJs = remember(appContext, film.provider) {
-        if (film.provider == VideoProvider.CLIFF) {
-            runCatching {
-                appContext.assets.open("cliff_clean.js").bufferedReader().use { it.readText() }
-            }.getOrNull()
-        } else null
-    }
     FullscreenVideo(chrome)
     var attempt by remember { mutableIntStateOf(0) }
     key(attempt, lifecycle) {
@@ -316,7 +461,6 @@ private fun DirectPlayer(film: Film) {
                     factory = { context ->
                         WebView(context).apply {
                             setBackgroundColor(android.graphics.Color.BLACK)
-                            setLayerType(View.LAYER_TYPE_HARDWARE, null)
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = false
@@ -327,19 +471,10 @@ private fun DirectPlayer(film: Film) {
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                     val url = request.url.toString()
                                     if (!request.isForMainFrame) {
-                                        return !(url.startsWith("https://www.youtube.com/embed/") ||
-                                            url.startsWith("https://player.vimeo.com/"))
+                                        return !(url.startsWith("https://player.vimeo.com/"))
                                     }
                                     if (url == film.embedUrl || url == pageUrl) return false
-                                    if (film.provider == VideoProvider.YOUTUBE &&
-                                        url.startsWith("https://www.youtube.com/embed/")
-                                    ) return false
-                                    if (film.provider == VideoProvider.VIMEO &&
-                                        url.startsWith("https://player.vimeo.com/")
-                                    ) return false
-                                    if (film.provider == VideoProvider.JY987 &&
-                                        url.startsWith("https://jy987.com/") && url.contains("/embed")
-                                    ) return false
+                                    if (url.startsWith("https://player.vimeo.com/")) return false
                                     if (request.hasGesture() && request.url.scheme == "https") {
                                         openLink(context, url)
                                     }
@@ -347,12 +482,6 @@ private fun DirectPlayer(film: Film) {
                                 }
                                 override fun onPageFinished(view: WebView, url: String) {
                                     view.onResume()
-                                    if (film.provider == VideoProvider.YOUTUBE) {
-                                        autoStartYouTube(view)
-                                    }
-                                    if (film.provider == VideoProvider.CLIFF) {
-                                        cliffCleanJs?.let { view.evaluateJavascript(it, null) }
-                                    }
                                     loading = false
                                 }
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -371,13 +500,7 @@ private fun DirectPlayer(film: Film) {
                             }
                             observer.value = listener
                             lifecycle.addObserver(listener)
-                            // Direct provider embeds identify the app by its package name.
-                            val referer = when (film.provider) {
-                                VideoProvider.CLIFF -> "https://watchcliff.com/"
-                                VideoProvider.JY987 -> "https://jy987.com/"
-                                else -> "https://${context.packageName}/"
-                            }
-                            loadUrl(pageUrl, mapOf("Referer" to referer))
+                            loadUrl(pageUrl, mapOf("Referer" to "https://${context.packageName}/"))
                             post { onResume() }
                         }
                     },
