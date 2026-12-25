@@ -171,6 +171,16 @@ def extract_audio(
         raise RuntimeError("ffmpeg did not produce audio")
 
 
+def _print(msg: str, *, flush: bool = True) -> None:
+    """Print while tolerating non-ASCII on cp1252 Windows consoles."""
+    try:
+        sys.stdout.buffer.write(msg.encode("utf-8") + b"\n")
+        if flush:
+            sys.stdout.buffer.flush()
+    except AttributeError:
+        print(msg, flush=flush)
+
+
 def separate_backing(
     original_wav: Path, out_dir: Path, *, model: str = "htdemucs"
 ) -> tuple[Path, Path]:
@@ -245,13 +255,12 @@ def mix_dubbed_track(
     """Mix the preserved music/SFX bed with centered Khmer dialogue."""
     ffmpeg = find_ffmpeg(ffmpeg_hint)
     filter_graph = (
-        "[0:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,"
-        "volume=0.95[bg];"
+        "[0:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=0.9,"
+        "compand=attacks=0:points=-70/-80|-45/-45|-20/-20|0/-20[bg];"
         "[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=mono,"
         "pan=stereo|c0=c0|c1=c0,volume=1.15,asplit=2[dub][sc];"
         "[bg][sc]sidechaincompress=threshold=0.025:ratio=8:attack=15:release=280[ducked];"
-        "[ducked][dub]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
-        "alimiter=limit=0.90[out]"
+        "[ducked][dub]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[out]"
     )
     subprocess.run(
         [
@@ -491,9 +500,8 @@ async def _run_stt_segment(
                 text = transcription.get("transcript", "")
                 final = transcription.get("isFinal")
                 words = transcription.get("wordTimestamps") or []
-                print(
-                    f"STT[{index}/{count}] {'FINAL' if final else 'partial'}: {text!r} words={len(words)}",
-                    flush=True,
+                _print(
+                    f"STT[{index}/{count}] {'FINAL' if final else 'partial'}: {text!r} words={len(words)}"
                 )
             elif event.get("error") or event.get("message_type") == "error":
                 print(f"STT error event: {json.dumps(event, ensure_ascii=False)[:600]}", file=sys.stderr, flush=True)
@@ -784,8 +792,16 @@ async def run_microsoft_edge_tts(
     async def synth(text: str, cue_rate: str, index: int) -> bytes:
         mp3_path = cues_dir / f"cue_{index + 1:03d}.mp3"
         pcm_path = cues_dir / f"cue_{index + 1:03d}.pcm"
-        communicate = edge_tts.Communicate(text, voice_id, rate=cue_rate)
-        await communicate.save(str(mp3_path))
+        for attempt in range(3):
+            communicate = edge_tts.Communicate(text, voice_id, rate=cue_rate)
+            try:
+                await communicate.save(str(mp3_path))
+                break
+            except Exception:
+                if attempt < 2:
+                    await asyncio.sleep(1.0)
+                    continue
+                raise
         subprocess.run(
             [
                 ffmpeg,
@@ -816,10 +832,9 @@ async def run_microsoft_edge_tts(
         text = cue.khmer or cue.text
         next_start = cues[index + 1].start_ms if index + 1 < len(cues) else cue.end_ms + 1200
         allowed_ms = max(250, next_start - cue.start_ms - 40)
-        print(
+        _print(
             f"[microsoft-tts {index + 1}/{len(cues)}] voice={voice_id} "
-            f"chars={len(text)} allowed={allowed_ms}ms",
-            flush=True,
+            f"chars={len(text)} allowed={allowed_ms}ms"
         )
         best_pcm = await synth(text, rate, index)
         best_rate = rate
@@ -884,7 +899,7 @@ async def async_main(args: argparse.Namespace) -> int:
     (out_dir / "words.json").write_text(
         json.dumps(words, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    print(f"Transcript: {transcript!r}", flush=True)
+    _print(f"Transcript: {transcript!r}")
     print(f"Words: {len(words)}", flush=True)
 
     cues = build_cues(words, total_ms)
@@ -899,13 +914,13 @@ async def async_main(args: argparse.Namespace) -> int:
     print(f"Cues: {len(cues)}", flush=True)
 
     for cue in cues:
-        print(f"[translate {cue.index}/{len(cues)}] {cue.text}", flush=True)
+        _print(f"[translate {cue.index}/{len(cues)}] {cue.text}")
         cue.khmer, _ = translate_text(
             cue.text,
             key,
             model=args.translate_model,
         )
-        print(f"  -> {cue.khmer}", flush=True)
+        _print(f"  -> {cue.khmer}")
     (out_dir / "km.vtt").write_text(build_vtt(cues), encoding="utf-8")
 
     if args.tts_provider == "edge":
