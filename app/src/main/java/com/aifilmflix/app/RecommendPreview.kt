@@ -161,7 +161,7 @@ private fun WebPreview(url: String, modifier: Modifier) {
                 observerRef.value = observer
                 lifecycle.addObserver(observer)
                 setOnTouchListener { _, _ -> true }
-                loadUrl(url)
+                loadUrl(url, mapOf("Referer" to "https://${context.packageName}/"))
             }
         },
         onRelease = { view ->

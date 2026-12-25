@@ -335,9 +335,10 @@ private fun SmartShelf(
 }
 
 @Composable
-internal fun Artwork(film: Film, modifier: Modifier) {
+internal fun Artwork(film: Film, modifier: Modifier, highQuality: Boolean = false) {
     var fallback by remember(film.bookmarkId, film.thumbnailUrl) { mutableStateOf(false) }
-    val model = if (fallback) film.thumbnailUrl else film.highResThumbnailUrl
+    val preferred = if (highQuality) film.highResThumbnailUrl else film.thumbnailUrl
+    val model = if (fallback) film.thumbnailUrl else preferred
     Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF382065), Color(0xFF164659)))), contentAlignment = Alignment.Center) {
         Icon(Icons.Default.Movie, null, tint = Color.White.copy(alpha = .4f))
         AsyncImage(
@@ -345,7 +346,7 @@ internal fun Artwork(film: Film, modifier: Modifier) {
             contentDescription = null,
             contentScale = ContentScale.Crop,
             onError = {
-                if (!fallback && film.thumbnailUrl != film.highResThumbnailUrl) fallback = true
+                if (!fallback && film.thumbnailUrl != preferred) fallback = true
             },
             modifier = Modifier.matchParentSize()
         )
@@ -362,7 +363,7 @@ private fun FeaturedCard(
     modifier: Modifier = Modifier
 ) {
     Box(modifier.clip(RoundedCornerShape(22.dp))) {
-        Artwork(film, Modifier.matchParentSize())
+        Artwork(film, Modifier.matchParentSize(), highQuality = true)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(
             listOf(Color.Transparent, Color(0xC0060410), Color(0xFA060410))
         )))
@@ -475,6 +476,8 @@ internal fun FilmCard(
 private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -> Unit, genre: String?, onGenre: (String?) -> Unit,
                            saved: Set<String>, toggle: (Film) -> Unit, watch: (Film) -> Unit) {
     val options = remember(feed.genres) { listOf<String?>(null) + feed.genres }
+    val resultsByGenre = remember(feed.films, feed.genres, query) { discoverByGenre(feed, query) }
+    val episodeCounts = remember(feed.films) { seriesEpisodeCounts(feed) }
     val selectedPage = options.indexOf(genre).let { if (it >= 0) it else 0 }
     val pager = rememberPagerState(initialPage = selectedPage, pageCount = { options.size })
     val chipState = rememberLazyListState()
@@ -545,37 +548,33 @@ private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -
         HorizontalPager(
             state = pager,
             modifier = Modifier.fillMaxWidth().weight(1f),
-            beyondViewportPageCount = 1,
+            beyondViewportPageCount = 0,
             key = { page -> options.getOrNull(page) ?: "all" }
         ) { page ->
             val pageGenre = options.getOrNull(page)
-            val results = remember(feed, query, pageGenre) {
-                collapseSeriesEpisodes(discover(feed, query, pageGenre))
-            }
+            val results = resultsByGenre[pageGenre].orEmpty()
             if (results.isEmpty()) {
                 EmptyState("No matching films", "Clear search and filters") { onQuery(""); onGenre(null) }
             } else {
-                key(query, pageGenre, feed.films.size) {
-                    LazyVerticalStaggeredGrid(
-                        columns = StaggeredGridCells.Fixed(2),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalItemSpacing = 12.dp
-                    ) {
-                        staggeredItems(results, key = { it.bookmarkId }) { film ->
-                            val episodeCount = if (film.provider == VideoProvider.CLIFF || film.provider == VideoProvider.JY987) {
-                                seriesEpisodeCount(feed, film)
-                            } else 1
-                            DiscoverCard(
-                                film,
-                                film.bookmarkId in saved,
-                                { toggle(film) },
-                                { watch(film) },
-                                episodeCount,
-                                discoverAspectRatio(film)
-                            )
-                        }
+                LazyVerticalStaggeredGrid(
+                    columns = StaggeredGridCells.Fixed(2),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalItemSpacing = 12.dp
+                ) {
+                    staggeredItems(results, key = { it.bookmarkId }) { film ->
+                        val episodeCount = if (film.provider == VideoProvider.CLIFF || film.provider == VideoProvider.JY987) {
+                            episodeCounts[seriesCountKey(film)] ?: 1
+                        } else 1
+                        DiscoverCard(
+                            film,
+                            film.bookmarkId in saved,
+                            { toggle(film) },
+                            { watch(film) },
+                            episodeCount,
+                            discoverAspectRatio(film)
+                        )
                     }
                 }
             }
@@ -662,7 +661,7 @@ private fun RecommendScreen(
         val film = films[page]
         val active = pager.currentPage == page && !pager.isScrollInProgress
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            Artwork(film, Modifier.matchParentSize())
+            Artwork(film, Modifier.matchParentSize(), highQuality = true)
             if (active) {
                 MutedAutoplayPreview(film, Modifier.matchParentSize())
             }

@@ -278,6 +278,31 @@ internal fun discover(catalog: CatalogFeed, query: String, genre: String?): List
     }
 }
 
+// Builds collapsed Discover results for every genre in one pass over matching films.
+internal fun discoverByGenre(catalog: CatalogFeed, query: String): Map<String?, List<Film>> {
+    val matched = discover(catalog, query, null)
+    val buckets = linkedMapOf<String, MutableList<Film>>()
+    for (film in matched) {
+        film.genres.mapNotNull(::normalizeGenre).distinct().forEach { genre ->
+            buckets.getOrPut(genre) { mutableListOf() }.add(film)
+        }
+    }
+    val results = linkedMapOf<String?, List<Film>>()
+    results[null] = collapseSeriesEpisodes(matched)
+    for (genre in catalog.genres) {
+        results[genre] = collapseSeriesEpisodes(buckets[genre].orEmpty())
+    }
+    return results
+}
+
+internal fun seriesCountKey(film: Film): String = "${film.provider}:${film.seriesKey}"
+
+internal fun seriesEpisodeCounts(catalog: CatalogFeed): Map<String, Int> =
+    catalog.films
+        .filter { it.provider in EPISODE_PROVIDERS }
+        .groupingBy(::seriesCountKey)
+        .eachCount()
+
 private val CLIFF_EPISODE_MARKER = Regex("\\s+[—–-]\\s+EP\\.?\\s*\\d+", RegexOption.IGNORE_CASE)
 private val EPISODE_NUMBER = Regex("\\bEP\\.?\\s*(\\d+)", RegexOption.IGNORE_CASE)
 private val EPISODE_PROVIDERS = setOf(VideoProvider.CLIFF, VideoProvider.JY987)

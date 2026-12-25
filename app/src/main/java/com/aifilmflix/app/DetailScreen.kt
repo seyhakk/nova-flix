@@ -54,7 +54,7 @@ internal fun FilmDetailScreen(
     ) {
         item {
             Box(Modifier.fillMaxWidth().height(340.dp)) {
-                Artwork(film, Modifier.matchParentSize())
+                Artwork(film, Modifier.matchParentSize(), highQuality = true)
                 Box(
                     Modifier.matchParentSize().background(
                         Brush.verticalGradient(

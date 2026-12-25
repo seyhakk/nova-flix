@@ -205,6 +205,13 @@ private fun playerWrapperUrl(film: Film): String {
         .toString()
 }
 
+private fun directEmbedUrl(film: Film): String {
+    val url = film.embedUrl
+    if (film.provider != VideoProvider.YOUTUBE && film.provider != VideoProvider.VIMEO) return url
+    if ("autoplay=" in url) return url
+    return url + (if ('?' in url) "&" else "?") + "autoplay=1"
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun OfficialPlayer(
@@ -219,8 +226,10 @@ private fun OfficialPlayer(
         Jy987Player(film)
     } else if (film.provider == VideoProvider.CLIFF) {
         CliffPlayer(film)
-    } else {
+    } else if (supportsDub) {
         DubbedPlayer(film, useKhmer, startPositionMs, onProgress, onKhmerFailed)
+    } else {
+        DirectPlayer(film)
     }
 }
 
@@ -253,6 +262,7 @@ private fun DirectPlayer(film: Film) {
                     TextButton(onClick = { attempt++ }) { Text("Try again") }
                 }
             } else {
+                val pageUrl = directEmbedUrl(film)
                 val observer = remember { mutableStateOf<LifecycleEventObserver?>(null) }
                 AndroidView(
                     modifier = Modifier.width(videoWidth).height(videoHeight),
@@ -263,13 +273,22 @@ private fun DirectPlayer(film: Film) {
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
-                            settings.mediaPlaybackRequiresUserGesture = true
+                            settings.mediaPlaybackRequiresUserGesture = false
                             webChromeClient = chrome
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                    if (!request.isForMainFrame) return false
                                     val url = request.url.toString()
-                                    if (url == film.embedUrl) return false
+                                    if (!request.isForMainFrame) {
+                                        return !(url.startsWith("https://www.youtube.com/embed/") ||
+                                            url.startsWith("https://player.vimeo.com/"))
+                                    }
+                                    if (url == film.embedUrl || url == pageUrl) return false
+                                    if (film.provider == VideoProvider.YOUTUBE &&
+                                        url.startsWith("https://www.youtube.com/embed/")
+                                    ) return false
+                                    if (film.provider == VideoProvider.VIMEO &&
+                                        url.startsWith("https://player.vimeo.com/")
+                                    ) return false
                                     if (film.provider == VideoProvider.JY987 &&
                                         url.startsWith("https://jy987.com/") && url.contains("/embed")
                                     ) return false
@@ -306,7 +325,7 @@ private fun DirectPlayer(film: Film) {
                                 VideoProvider.JY987 -> "https://jy987.com/"
                                 else -> "https://${context.packageName}/"
                             }
-                            loadUrl(film.embedUrl, mapOf("Referer" to referer))
+                            loadUrl(pageUrl, mapOf("Referer" to referer))
                         }
                     },
                     onRelease = { player ->
@@ -586,7 +605,7 @@ private fun DubbedPlayer(
                             if (isCliff) {
                                 loadUrl(wrapperUrl, mapOf("Referer" to "https://watchcliff.com/"))
                             } else {
-                                loadUrl(wrapperUrl)
+                                loadUrl(wrapperUrl, mapOf("Referer" to "https://${viewContext.packageName}/"))
                             }
                         }
                     },
