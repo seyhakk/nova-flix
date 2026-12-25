@@ -1,0 +1,73 @@
+name: Test JY987 Khmer dub clip
+
+on:
+  workflow_dispatch:
+    inputs:
+      embed_url:
+        description: "JY987 episode embed URL"
+        required: true
+        default: "https://jy987.com/guzhuangxianxia/402272694071.html/embed?episode=%E7%AC%AC-1-%E9%9B%86"
+        type: string
+      video_id:
+        description: "Catalog video ID"
+        required: true
+        default: "jy987:402272694071-ep01"
+        type: string
+      max_cues:
+        description: "Limit translated/TTS cues for a quick test (0 = all)"
+        required: true
+        default: "5"
+        type: string
+      voice_id:
+        description: "Inworld TTS voice ID"
+        required: true
+        default: "Ashley"
+        type: string
+
+concurrency:
+  group: test-jy987-dub
+  cancel-in-progress: false
+
+jobs:
+  test-dub:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install WebSocket client
+        run: pip install "websockets>=14"
+
+      - name: Check ffmpeg
+        run: ffmpeg -version | head -n 1
+
+      - name: Run STT, translation and TTS
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          EMBED_URL: ${{ inputs.embed_url }}
+          VIDEO_ID: ${{ inputs.video_id }}
+          MAX_CUES: ${{ inputs.max_cues }}
+          VOICE_ID: ${{ inputs.voice_id }}
+        run: |
+          set -euo pipefail
+          test -n "$OPENROUTER_API_KEY" || { echo "OPENROUTER_API_KEY secret is not set" >&2; exit 1; }
+          EXTRA=()
+          if [ "$MAX_CUES" != "0" ]; then EXTRA+=(--max-cues "$MAX_CUES"); fi
+          python -I dub_pipeline/jy987_realtime_test.py \
+            --embed-url "$EMBED_URL" \
+            --video-id "$VIDEO_ID" \
+            --out-dir out_jy \
+            --voice-id "$VOICE_ID" \
+            "${EXTRA[@]}"
+
+      - name: Upload test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jy987-dub-test
+          path: out_jy
+          if-no-files-found: ignore
