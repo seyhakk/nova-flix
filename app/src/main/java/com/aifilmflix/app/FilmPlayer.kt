@@ -205,11 +205,22 @@ private fun playerWrapperUrl(film: Film): String {
         .toString()
 }
 
+private const val YOUTUBE_INLINE_PLAY_JS =
+    "(function(){var n=0;function tick(){var v=document.querySelector('video');" +
+        "if(v&&v.readyState>=2){if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});}" +
+        "if(!v.paused||n>16)return;}if(n++<20)setTimeout(tick,400);}tick();})();"
+
 private fun directEmbedUrl(film: Film): String {
     val url = film.embedUrl
     if (film.provider != VideoProvider.YOUTUBE && film.provider != VideoProvider.VIMEO) return url
-    if ("autoplay=" in url) return url
-    return url + (if ('?' in url) "&" else "?") + "autoplay=1"
+    val params = mutableListOf<String>()
+    if ("autoplay=" !in url) params += "autoplay=1"
+    if (film.provider == VideoProvider.YOUTUBE) {
+        if ("playsinline=" !in url) params += "playsinline=1"
+        if ("rel=" !in url) params += "rel=0"
+    }
+    if (params.isEmpty()) return url
+    return url + (if ('?' in url) "&" else "?") + params.joinToString("&")
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -269,6 +280,7 @@ private fun DirectPlayer(film: Film) {
                     factory = { context ->
                         WebView(context).apply {
                             setBackgroundColor(android.graphics.Color.BLACK)
+                            setLayerType(View.LAYER_TYPE_HARDWARE, null)
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = false
@@ -298,6 +310,10 @@ private fun DirectPlayer(film: Film) {
                                     return true
                                 }
                                 override fun onPageFinished(view: WebView, url: String) {
+                                    view.onResume()
+                                    if (film.provider == VideoProvider.YOUTUBE) {
+                                        view.evaluateJavascript(YOUTUBE_INLINE_PLAY_JS, null)
+                                    }
                                     if (film.provider == VideoProvider.CLIFF) {
                                         cliffCleanJs?.let { view.evaluateJavascript(it, null) }
                                     }
@@ -326,6 +342,7 @@ private fun DirectPlayer(film: Film) {
                                 else -> "https://${context.packageName}/"
                             }
                             loadUrl(pageUrl, mapOf("Referer" to referer))
+                            post { onResume() }
                         }
                     },
                     onRelease = { player ->
@@ -542,6 +559,7 @@ private fun DubbedPlayer(
                     factory = { viewContext ->
                         WebView(viewContext).apply {
                             setBackgroundColor(android.graphics.Color.BLACK)
+                            setLayerType(View.LAYER_TYPE_HARDWARE, null)
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = false
@@ -565,6 +583,7 @@ private fun DubbedPlayer(
                                     return true
                                 }
                                 override fun onPageFinished(view: WebView, url: String) {
+                                    view.onResume()
                                     if (isCliff) {
                                         cliffCleanJs?.let { view.evaluateJavascript(it, null) }
                                     }
@@ -607,6 +626,7 @@ private fun DubbedPlayer(
                             } else {
                                 loadUrl(wrapperUrl, mapOf("Referer" to "https://${viewContext.packageName}/"))
                             }
+                            post { onResume() }
                         }
                     },
                     update = { webViewState.value = it },
