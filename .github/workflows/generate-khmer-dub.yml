@@ -1,0 +1,120 @@
+name: Generate Khmer dub
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Source platform"
+        required: true
+        default: bilibili
+        type: choice
+        options:
+          - bilibili
+          - youtube
+          - vimeo
+      video_id:
+        description: "Catalog videoId (e.g. BV1jxdUY1Eh5)"
+        required: true
+        type: string
+      subtitle_url:
+        description: "HTTPS URL to an SRT/VTT transcript for this video"
+        required: true
+        type: string
+      title:
+        description: "Optional display title for the manifest"
+        required: false
+        default: ""
+        type: string
+      source_lang:
+        description: "Subtitle language (auto skips translation when cues are already Khmer)"
+        required: true
+        default: auto
+        type: choice
+        options:
+          - auto
+          - en
+          - km
+      translate_model:
+        description: "OpenRouter chat model for translation (fallbacks are automatic)"
+        required: false
+        default: meta-llama/llama-3.3-70b-instruct
+        type: string
+
+concurrency:
+  group: catalog-write
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  dub:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download subtitle
+        env:
+          SUBTITLE_URL: ${{ inputs.subtitle_url }}
+        run: |
+          set -euo pipefail
+          case "$SUBTITLE_URL" in
+            https://*) ;;
+            *) echo "subtitle_url must be https://" >&2; exit 1 ;;
+          esac
+          mkdir -p input
+          curl -fsSL --proto '=https' --tlsv1.2 --max-filesize 5242880 "$SUBTITLE_URL" -o input/subtitle.srt
+          test -s input/subtitle.srt
+
+      - name: Generate Khmer dub
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          PLATFORM: ${{ inputs.platform }}
+          VIDEO_ID: ${{ inputs.video_id }}
+          TITLE: ${{ inputs.title }}
+          SOURCE_LANG: ${{ inputs.source_lang }}
+          TRANSLATE_MODEL: ${{ inputs.translate_model }}
+        run: |
+          set -euo pipefail
+          test -n "$OPENROUTER_API_KEY" || { echo "OPENROUTER_API_KEY secret is not set" >&2; exit 1; }
+          python -I dub_pipeline/khmer_dub.py \
+            --input input/subtitle.srt \
+            --output-dir out \
+            --platform "$PLATFORM" \
+            --video-id "$VIDEO_ID" \
+            --title "$TITLE" \
+            --source-lang "$SOURCE_LANG" \
+            --translate-model "$TRANSLATE_MODEL"
+
+      - name: Publish Khmer dub to catalog branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PLATFORM: ${{ inputs.platform }}
+          VIDEO_ID: ${{ inputs.video_id }}
+        run: |
+          set -euo pipefail
+          AUTH="$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 -w0)"
+          git init -q publish
+          cd publish
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -c http.extraheader="AUTHORIZATION: basic ${AUTH}" fetch --depth=1 origin catalog
+          git checkout -q FETCH_HEAD
+          cd ..
+          BASE_URL="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/"
+          python -I dub_pipeline/publish_dub.py \
+            --site publish \
+            --manifest out/dub.json \
+            --platform "$PLATFORM" \
+            --video-id "$VIDEO_ID" \
+            --base-url "$BASE_URL"
+          cd publish
+          git add khmer catalog.json
+          git commit -q -m "Add Khmer dub for ${PLATFORM}:${VIDEO_ID}"
+          git -c http.extraheader="AUTHORIZATION: basic ${AUTH}" push origin HEAD:refs/heads/catalog

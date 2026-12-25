@@ -48,6 +48,35 @@ To trigger a run manually: GitHub → Actions → "Update catalog" → Run workf
 
 Metadata availability does not guarantee embeddability or availability in a particular region. Provider restrictions are handled by the provider, not the WebView page-load retry.
 
+## Khmer dubs (server-side pipeline)
+
+Official YouTube/Vimeo/Bilibili embeds cannot be rewritten or have their audio captured, so Khmer dubs are generated outside the APK and only audio/subtitle URLs are attached to the catalog entry.
+
+- `.github/workflows/generate-khmer-dub.yml` is manual dispatch. Supply `platform`, `video_id`, `subtitle_url` (HTTPS SRT/VTT) and optional title/language/translation model.
+- `dub_pipeline/khmer_dub.py` translates cues to Khmer (when `source_lang` is not `km`), synthesizes each cue with OpenRouter free speech models (`fish-audio/s3-pro:free`, then `fish-audio/s2.1-pro-free:free`; omit `voice`), places speech on a 44.1 kHz mono timeline, and writes `km.wav`, `km.vtt` and `dub.json`.
+- `heygen/heygen-voice-1-turbo:free` rejects Khmer (`does not support the detected language (km)`) and is not used.
+- `meta-llama/llama-3.3-70b-instruct` is the default translation model because free chat models were rate-limited or returned empty/non-Khmer output during testing; free fallbacks are attempted automatically. A Khmer transcript skips translation entirely (`--source-lang km`).
+- `dub_pipeline/publish_dub.py` writes `khmer/<platform>-<videoId>.wav`, `.km.vtt`, `.json`, updates `khmer/index.json`, and attaches a `khmer` object to the matching film in `catalog.json`.
+- `update-catalog.yml` re-applies `khmer/index.json` after every merge and preserves the `khmer/` directory when force-pushing the single-commit `catalog` branch.
+
+The OpenRouter key must be stored only as the repository Actions secret `OPENROUTER_API_KEY`:
+
+```powershell
+# If GitHub CLI is installed and authenticated:
+gh secret set OPENROUTER_API_KEY --repo seyhakk/nova-flix
+# otherwise: GitHub -> Settings -> Secrets and variables -> Actions -> New repository secret
+```
+
+It is read from `OPENROUTER_API_KEY` at runtime and is never written into the APK, repository files, manifests or logs. Set the secret in GitHub before dispatching the workflow. Local test:
+
+```powershell
+$env:OPENROUTER_API_KEY = "<your key>" # current shell only
+python -I dub_pipeline\khmer_dub.py --input sample.srt --output-dir out --platform bilibili --video-id BV1jxdUY1Eh5 --source-lang en
+python -I dub_pipeline\test_khmer_dub.py
+```
+
+WAV output is large; for many episodes move `khmer/` to object storage (or transcode to MP3) instead of keeping every file on the `catalog` branch. Do not publish derivative audio for a title unless its rights holder permits it. The app currently parses/plays official embeds only; synced dub playback needs a rehosted or provider-approved stream.
+
 ## Build and unit tests
 
 Use JDK 17, Android SDK 36 and the included Gradle wrapper. Review any required SDK terms through Android Studio's SDK Manager. Set `JAVA_HOME` to your JDK 17 installation and configure the SDK in `local.properties` or `ANDROID_HOME`.

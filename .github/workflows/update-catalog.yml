@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: update-catalog
+  group: catalog-write
   cancel-in-progress: false
 
 permissions:
@@ -40,20 +40,37 @@ jobs:
       - name: Merge catalog sources
         run: python -I scraper/merge.py filtered.json juxiaoman.json --output merged.json
 
+      - name: Apply published Khmer dubs
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/catalog/khmer/index.json" -o khmer_index.json || echo '{}' > khmer_index.json
+          python -I dub_pipeline/apply_khmer.py merged.json khmer_index.json --output final.json
+
       - name: Validate catalog
-        run: python -I scraper/validate.py merged.json --previous previous.json
+        run: python -I scraper/validate.py final.json --previous previous.json
 
       - name: Publish catalog branch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
+          AUTH="$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 -w0)"
           mkdir -p publish
-          cp merged.json publish/catalog.json
           cd publish
           git init -q -b catalog
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add catalog.json
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          if git -c http.extraheader="AUTHORIZATION: basic ${AUTH}" fetch --depth=1 origin catalog; then
+            git checkout -q FETCH_HEAD
+            find . -mindepth 1 -maxdepth 1 ! -name .git ! -name khmer -exec rm -rf {} +
+          else
+            rm -rf .git
+            git init -q -b catalog
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          fi
+          cp ../final.json catalog.json
+          git add -A
           git commit -q -m "Update catalog $(date -u +%FT%TZ)"
-          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 -w0)" \
+          git -c http.extraheader="AUTHORIZATION: basic ${AUTH}" \
             push --force "https://github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/catalog

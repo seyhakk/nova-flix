@@ -21,6 +21,10 @@ Thumbs.db
 /merged.json
 /previous.json
 /publish/
+/final.json
+/khmer_index.json
+/input/
+/out/
 
 # Local tooling
 __pycache__/
