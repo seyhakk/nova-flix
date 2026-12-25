@@ -22,7 +22,19 @@ class CatalogTest {
         val vimeo = Film(youtube.videoId, youtube.title, youtube.channel, youtube.genres, VideoProvider.VIMEO)
         val saved = toggleBookmark(toggleBookmark(emptySet(), youtube), vimeo)
         assertEquals(setOf(vimeo.bookmarkId), toggleBookmark(saved, youtube.copy(title = "Corrected")))
-        assertEquals("https://player.vimeo.com/video/12345678901?playsinline=1", vimeo.embedUrl)
+        assertEquals(
+            "https://player.vimeo.com/video/12345678901" +
+                "?playsinline=1&title=0&byline=0&portrait=0&badge=0&vimeo_logo=0&dnt=1&pip=0&controls=1",
+            vimeo.embedUrl
+        )
+        val override = vimeo.copy(
+            embedUrlOverride = "https://player.vimeo.com/video/12345678901?h=abc123&title=1&byline=1&playsinline=1"
+        )
+        assertEquals(
+            "https://player.vimeo.com/video/12345678901" +
+                "?h=abc123&playsinline=1&title=0&byline=0&portrait=0&badge=0&vimeo_logo=0&dnt=1&pip=0&controls=1",
+            override.embedUrl
+        )
     }
 
     @Test fun discoverIncludesFeaturedAndSupportsCombinedSearch() {

@@ -167,7 +167,10 @@ def to_film(raw: dict[str, str]) -> Film | None:
     embed_url = (
         f"https://www.youtube.com/embed/{video_id}?playsinline=1&rel=0"
         if platform == "youtube"
-        else f"https://player.vimeo.com/video/{video_id}?playsinline=1"
+        else (
+            f"https://player.vimeo.com/video/{video_id}"
+            "?playsinline=1&title=0&byline=0&portrait=0&badge=0&vimeo_logo=0&dnt=1&pip=0&controls=1"
+        )
     )
     slug = raw.get("data-slug") or href.rsplit("/", 1)[-1]
     return Film(

@@ -43,11 +43,31 @@ internal data class Film(
         VideoProvider.VIMEO -> "https://vimeo.com/$videoId"
         VideoProvider.CLIFF -> "https://watchcliff.com/en/watch/$videoId"
     }
-    val embedUrl = embedUrlOverride ?: when (provider) {
-        VideoProvider.YOUTUBE -> "https://www.youtube.com/embed/$videoId?playsinline=1&rel=0"
-        VideoProvider.VIMEO -> "https://player.vimeo.com/video/$videoId?playsinline=1"
-        VideoProvider.CLIFF -> "https://watchcliff.com/en/watch/$videoId"
+    val embedUrl = when (provider) {
+        VideoProvider.YOUTUBE -> embedUrlOverride
+            ?: "https://www.youtube.com/embed/$videoId?playsinline=1&rel=0"
+        VideoProvider.VIMEO -> cleanVimeoEmbedUrl(
+            embedUrlOverride ?: "https://player.vimeo.com/video/$videoId?playsinline=1"
+        )
+        VideoProvider.CLIFF -> embedUrlOverride
+            ?: "https://watchcliff.com/en/watch/$videoId"
     }
+}
+
+private val vimeoReplacedParams = setOf(
+    "playsinline", "title", "byline", "portrait", "badge", "vimeo_logo", "logo", "dnt", "pip", "controls"
+)
+private val vimeoCleanParams = listOf(
+    "playsinline=1", "title=0", "byline=0", "portrait=0",
+    "badge=0", "vimeo_logo=0", "dnt=1", "pip=0", "controls=1"
+)
+
+internal fun cleanVimeoEmbedUrl(url: String): String {
+    val base = url.substringBefore('?')
+    val kept = url.substringAfter('?', "").split('&').filter { param ->
+        param.isNotBlank() && param.substringBefore('=') !in vimeoReplacedParams
+    }
+    return base + "?" + (kept + vimeoCleanParams).joinToString("&")
 }
 
 internal data class CatalogFeed(

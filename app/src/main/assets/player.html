@@ -140,7 +140,7 @@
     var iframe = document.createElement('iframe');
     iframe.id = 'vimeo-player';
     iframe.src = 'https://player.vimeo.com/video/' + encodeURIComponent(videoId) +
-      '?playsinline=1&autoplay=0&title=0&byline=0&portrait=0';
+      '?playsinline=1&title=0&byline=0&portrait=0&badge=0&vimeo_logo=0&dnt=1&pip=0&controls=1';
     iframe.allow = 'autoplay; fullscreen; picture-in-picture';
     iframe.setAttribute('allowfullscreen', '');
     host.appendChild(iframe);
