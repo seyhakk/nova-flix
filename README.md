@@ -21,7 +21,7 @@ The app no longer scrapes the site from the device. A GitHub Action refreshes th
 - It does **not** download video files or extract protected media. Playback uses the official YouTube and Vimeo embeds and the CLIFF watch page.
 - `scraper/scrape_cliff.py` reads CLIFF's public catalog (`https://watchcliff.com/api/catalog?locale=en` and `/api/works/<slug>?locale=en`) and adds free, non-adult, non-teaser episodes. Paid, unreleased and adult-verification episodes are skipped, and BL works are capped at 5 (`--max-bl-works`) because most of CLIFF's free catalog is BL.
 - `scraper/scrape_jy987.py` reads jy987.com category pages with `state=completed` and verifies the detail-page `状态：已完结` before adding a work. Ongoing cards (`更新至...集`) are skipped. By default it takes the top 5 completed works from each non-borderline category (`--max-works-per-category`) and expands every episode; `cabian` is excluded unless passed explicitly.
-- JY987 episode playback uses the site's public `/embed?episode=第-N-集` iframe (single-episode works use `/embed` without the query) inside the video-only WebView. The embed page contains only the third-party ABPlayer iframe.
+- JY987 episode playback uses the site's public `/embed?episode=第-N-集` iframe (single-episode works use `/embed` without the query). The Android player resolves the ABPlayer `src` from that embed page and loads ABPlayer top-level in the WebView with autoplay allowed and a full-screen vertical layout; the nested iframe stayed black in Android WebView.
 - `HtmlCatalogParser.kt` remains for parser parity/tests only; the release flow does not hit the site from the APK.
 
 Optional server-side scrapers (standard-library Python) produce a full snapshot for inspection or future hosting:
