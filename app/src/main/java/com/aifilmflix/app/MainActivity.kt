@@ -23,6 +23,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -35,8 +36,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -514,36 +517,78 @@ private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -
         collapseSeriesEpisodes(discover(feed, query, genre))
     }
     Column(Modifier.fillMaxSize().imePadding()) {
-        Text("Discover", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        OutlinedTextField(value = query, onValueChange = onQuery, singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), shape = RoundedCornerShape(16.dp),
-            leadingIcon = { Icon(Icons.Default.Search, null) }, placeholder = { Text("Title, channel or genre") },
-            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Close, "Clear search") } })
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = genre == null, onClick = { onGenre(null) }, label = { Text("All genres") })
-            feed.genres.forEach { option ->
-                FilterChip(selected = option == genre, onClick = { onGenre(option) }, label = { Text(option) })
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Discover", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Surface(
+                modifier = Modifier.weight(1f).height(42.dp),
+                shape = CircleShape,
+                color = NovaColors.surface
+            ) {
+                Row(
+                    Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Search, null, tint = NovaColors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) {
+                            Text("Search", color = NovaColors.onSurfaceVariant, fontSize = 14.sp, maxLines = 1)
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = onQuery,
+                            singleLine = true,
+                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                            cursorBrush = SolidColor(NovaColors.primary),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { onQuery("") }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Default.Close, "Clear search", tint = NovaColors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+        }
+        LazyRow(
+            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item {
+                GenrePill("All genres", selected = genre == null) { onGenre(null) }
+            }
+            lazyItems(feed.genres, key = { it }) { option ->
+                GenrePill(option, selected = genre == option) { onGenre(option) }
             }
         }
         if (results.isEmpty()) {
             EmptyState("No matching films", "Clear search and filters") { onQuery(""); onGenre(null) }
         } else {
-            Text(if (results.size == 1) "1 title" else "${results.size} titles", Modifier.padding(start = 20.dp, top = 8.dp),
-                color = NovaColors.onSurfaceVariant, fontSize = 12.sp)
             key(query, genre, feed.films.size) {
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalItemSpacing = 16.dp
+                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalItemSpacing = 12.dp
                 ) {
                     staggeredItems(results, key = { it.bookmarkId }) { film ->
                         val episodeCount = if (film.provider == VideoProvider.CLIFF || film.provider == VideoProvider.JY987) {
                             seriesEpisodeCount(feed, film)
                         } else 1
-                        DiscoverCard(film, film.bookmarkId in saved, { toggle(film) }, { watch(film) }, episodeCount)
+                        DiscoverCard(
+                            film,
+                            film.bookmarkId in saved,
+                            { toggle(film) },
+                            { watch(film) },
+                            episodeCount,
+                            discoverAspectRatio(film)
+                        )
                     }
                 }
             }
@@ -552,24 +597,51 @@ private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -
 }
 
 @Composable
+private fun GenrePill(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (selected) Color.White else NovaColors.surface,
+        contentColor = if (selected) NovaColors.background else Color.White
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1
+        )
+    }
+}
+
+private fun discoverAspectRatio(film: Film): Float {
+    val ratios = floatArrayOf(3f / 4f, 2f / 3f, 4f / 5f, 1f, 5f / 7f)
+    return ratios[Math.floorMod(film.bookmarkId.hashCode(), ratios.size)]
+}
+
+@Composable
 private fun DiscoverCard(
     film: Film,
     saved: Boolean,
     toggle: () -> Unit,
     watch: () -> Unit,
-    episodeCount: Int = 1
+    episodeCount: Int = 1,
+    aspectRatio: Float = 3f / 4f
 ) {
     val episodic = film.provider == VideoProvider.CLIFF || film.provider == VideoProvider.JY987
     val displayTitle = if (episodic) film.seriesTitle else film.title
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = watch)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(16.dp))) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = watch)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(aspectRatio).clip(RoundedCornerShape(12.dp))) {
             Artwork(film, Modifier.matchParentSize())
-            ProviderBadge(film.provider, Modifier.align(Alignment.TopStart).padding(8.dp))
-            BookmarkButton(film, saved, toggle, Modifier.align(Alignment.TopEnd).padding(4.dp))
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                listOf(Color.Black.copy(alpha = 0.18f), Color.Transparent, Color.Black.copy(alpha = 0.18f))
+            )))
+            ProviderBadge(film.provider, Modifier.align(Alignment.TopStart).padding(7.dp))
+            BookmarkButton(film, saved, toggle, Modifier.align(Alignment.TopEnd).padding(3.dp))
             if (episodic) {
                 Text(
                     if (episodeCount > 1) "$episodeCount EP" else "1 EP",
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(7.dp)
                         .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                     color = Color.White,
@@ -577,11 +649,11 @@ private fun DiscoverCard(
                     fontWeight = FontWeight.Bold
                 )
             }
-            if (film.hasPlayableKhmer) KhmerBadge(Modifier.align(Alignment.BottomStart).padding(8.dp))
+            if (film.hasPlayableKhmer) KhmerBadge(Modifier.align(Alignment.BottomStart).padding(7.dp))
         }
-        Text(displayTitle, Modifier.padding(top = 9.dp), fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
-            lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        Text(film.channel, Modifier.padding(top = 3.dp), color = NovaColors.onSurfaceVariant, fontSize = 12.sp,
+        Text(displayTitle, Modifier.padding(start = 2.dp, end = 2.dp, top = 7.dp), fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+            lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(film.channel, Modifier.padding(start = 2.dp, end = 2.dp, top = 2.dp), color = NovaColors.onSurfaceVariant, fontSize = 11.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
