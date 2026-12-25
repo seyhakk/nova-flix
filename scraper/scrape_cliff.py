@@ -21,6 +21,12 @@ BASE_URL = "https://watchcliff.com"
 CATALOG_PATH = "/api/catalog?locale=en"
 WORK_PATH = "/api/works/{slug}?locale=en"
 USER_AGENT = "NovaFlix/0.3 (catalog ingestion)"
+BL_GENRE = "bl"
+BL_WORK_LIMIT = 5
+
+
+def is_bl_film(film: dict) -> bool:
+    return BL_GENRE in {str(genre).strip().casefold() for genre in film.get("genres", [])}
 
 
 def fetch_json(url: str, *, retries: int = 4, timeout: int = 45) -> dict:
@@ -121,7 +127,7 @@ def parse_work(payload: dict) -> list[dict]:
     return films
 
 
-def scrape(*, delay: float = 0.15, output: Path) -> dict:
+def scrape(*, delay: float = 0.15, output: Path, max_bl_works: int = BL_WORK_LIMIT) -> dict:
     works: list[dict] = []
     offset = 0
     seen_offsets: set[int] = set()
@@ -137,19 +143,29 @@ def scrape(*, delay: float = 0.15, output: Path) -> dict:
 
     films: list[dict] = []
     seen_ids: set[str] = set()
+    bl_works_kept = 0
     for index, work in enumerate(works, start=1):
         slug = clean_text(work.get("slug"))
         if not slug:
             continue
         payload = fetch_json(BASE_URL + WORK_PATH.format(slug=urllib.parse.quote(slug, safe="")))
         data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
-        for film in parse_work(data):
+        work_films = parse_work(data)
+        is_bl = any(is_bl_film(film) for film in work_films)
+        if is_bl and bl_works_kept >= max_bl_works:
+            print(f"[cliff {index}/{len(works)}] {slug}: skipped BL (limit {max_bl_works} works)", file=sys.stderr)
+            continue
+        kept = 0
+        for film in work_films:
             key = f"{film['platform']}:{film['videoId']}"
             if key in seen_ids:
                 continue
             seen_ids.add(key)
             films.append(film)
-        print(f"[cliff {index}/{len(works)}] {slug}: {len(films)} free films", file=sys.stderr)
+            kept += 1
+        if kept and is_bl:
+            bl_works_kept += 1
+        print(f"[cliff {index}/{len(works)}] {slug}: +{kept}, {len(films)} free films", file=sys.stderr)
         if delay:
             time.sleep(delay)
 
@@ -161,7 +177,10 @@ def scrape(*, delay: float = 0.15, output: Path) -> dict:
         "films": films,
     }
     output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"Scraped {len(works)} CLIFF works, {len(films)} free non-adult films into {output}")
+    print(
+        f"Scraped {len(works)} CLIFF works, {len(films)} free non-adult films "
+        f"(BL works kept: {bl_works_kept}/{max_bl_works}) into {output}"
+    )
     return result
 
 
@@ -169,8 +188,18 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Scrape CLIFF's public catalog into catalog.json.")
     parser.add_argument("--output", type=Path, default=Path("cliff.json"))
     parser.add_argument("--delay", type=float, default=0.15, help="Delay between work requests")
+    parser.add_argument(
+        "--max-bl-works",
+        type=int,
+        default=BL_WORK_LIMIT,
+        help=f"Maximum BL works to include (default {BL_WORK_LIMIT})",
+    )
     args = parser.parse_args()
-    scrape(delay=max(0.0, args.delay), output=args.output)
+    scrape(
+        delay=max(0.0, args.delay),
+        output=args.output,
+        max_bl_works=max(0, args.max_bl_works),
+    )
     return 0
 
 

@@ -16,7 +16,7 @@ Centralized ingest (GitHub Actions + `scraper/scrape.py`):
 - `scraper/merge.py` combines sources, dedupes by `platform:videoId` and sets `sources`/`generatedAt`/`count`.
 - `scraper/validate.py` rejects missing required fields, invalid platforms (YouTube, Vimeo, CLIFF), missing HTTPS embed/source URLs, duplicate provider+video IDs, fewer than 500 films, a `count`/films mismatch, or a film-count drop over 40% vs the previous published catalog.
 - Successful runs force-push a single-commit `catalog` branch; GitHub Pages serves it at `https://seyhakk.github.io/nova-flix/catalog.json`.
-- Latest snapshot: 14,751 AI movies/videos (13,510 YouTube, 630 Vimeo, 611 CLIFF episodes), 0 missing creators, 0 missing thumbnails, filtered from 20,546 AI Film Flix raw entries plus CLIFF's free catalog.
+- Latest snapshot: 14,168 AI movies/videos (13,510 YouTube, 630 Vimeo, 28 CLIFF episodes: 5 BL works plus all non-BL CLIFF works), 0 missing creators, 0 missing thumbnails, filtered from 20,546 AI Film Flix raw entries plus CLIFF's free catalog.
 
 Android app (`CatalogRepository`):
 

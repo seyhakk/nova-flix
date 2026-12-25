@@ -72,6 +72,9 @@ def main() -> None:
 
     locked = dict(PAYLOAD, work=dict(PAYLOAD["work"], ageLocked=True))
     assert scrape_cliff.parse_work(locked) == []
+    assert scrape_cliff.is_bl_film(first)
+    assert not scrape_cliff.is_bl_film({"genres": ["Mystery"]})
+    assert scrape_cliff.is_bl_film({"genres": ["bl"]})
     print("cliff scraper tests OK")
 
 

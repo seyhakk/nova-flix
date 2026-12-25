@@ -19,7 +19,7 @@ The app no longer scrapes the site from the device. A GitHub Action refreshes th
 - `CatalogRepository.kt` fetches the feed with `If-None-Match` / `If-Modified-Since`, caches the JSON in `files/catalog_cache.json`, and auto-refreshes on launch only when the cache is missing or older than 24 hours. Manual refresh lives in Profile. On a 304 it just updates the timestamp.
 - The seed catalog remains as an offline fallback if a fetch fails with no cache.
 - It does **not** download video files or extract protected media. Playback uses the official YouTube and Vimeo embeds and the CLIFF watch page.
-- `scraper/scrape_cliff.py` reads CLIFF's public catalog (`https://watchcliff.com/api/catalog?locale=en` and `/api/works/<slug>?locale=en`) and adds free, non-adult, non-teaser episodes. Paid, unreleased and adult-verification episodes are skipped.
+- `scraper/scrape_cliff.py` reads CLIFF's public catalog (`https://watchcliff.com/api/catalog?locale=en` and `/api/works/<slug>?locale=en`) and adds free, non-adult, non-teaser episodes. Paid, unreleased and adult-verification episodes are skipped, and BL works are capped at 5 (`--max-bl-works`) because most of CLIFF's free catalog is BL.
 - `HtmlCatalogParser.kt` remains for parser parity/tests only; the release flow does not hit the site from the APK.
 
 Optional server-side scrapers (standard-library Python) produce a full snapshot for inspection or future hosting:
@@ -30,7 +30,7 @@ python -I scraper\filter.py scraper\catalog.json --output scraper\filtered.json 
 python -I scraper\merge.py scraper\filtered.json --output merged.json
 ```
 
-The latest snapshot contains 14,751 AI movies/videos: 13,510 YouTube, 630 Vimeo and 611 CLIFF episode entries (filtered from 20,546 raw AI Film Flix entries plus CLIFF's free catalog).
+The latest snapshot contains 14,168 AI movies/videos: 13,510 YouTube, 630 Vimeo and 28 CLIFF episode entries (5 BL works plus all non-BL CLIFF works), filtered from 20,546 raw AI Film Flix entries plus CLIFF's free catalog.
 
 Owner permission for AI Film Flix ingestion was confirmed on 2026-12-24. Operational rules are documented in `SCRAPING_PLAN.md`.
 
