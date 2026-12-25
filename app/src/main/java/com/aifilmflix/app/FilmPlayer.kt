@@ -200,6 +200,7 @@ private fun playerWrapperUrl(film: Film): String {
         .path("/assets/player.html")
         .appendQueryParameter("provider", provider)
         .appendQueryParameter("videoId", film.videoId)
+        .appendQueryParameter("autoplay", "1")
         .build()
         .toString()
 }
@@ -218,10 +219,8 @@ private fun OfficialPlayer(
         Jy987Player(film)
     } else if (film.provider == VideoProvider.CLIFF) {
         CliffPlayer(film)
-    } else if (supportsDub) {
-        DubbedPlayer(film, useKhmer, startPositionMs, onProgress, onKhmerFailed)
     } else {
-        DirectPlayer(film)
+        DubbedPlayer(film, useKhmer, startPositionMs, onProgress, onKhmerFailed)
     }
 }
 
@@ -528,7 +527,7 @@ private fun DubbedPlayer(
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
-                            settings.mediaPlaybackRequiresUserGesture = true
+                            settings.mediaPlaybackRequiresUserGesture = false
                             webChromeClient = chrome
                             addJavascriptInterface(bridge, "NovaPlayer")
                             webViewClient = object : WebViewClient() {
@@ -536,9 +535,12 @@ private fun DubbedPlayer(
                                     return assetLoader.shouldInterceptRequest(request.url)
                                 }
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                    if (!request.isForMainFrame) return false
                                     val url = request.url.toString()
                                     if (url.startsWith("https://appassets.androidplatform.net/")) return false
+                                    if (!request.isForMainFrame) {
+                                        return !(url.startsWith("https://www.youtube.com/embed/") ||
+                                            url.startsWith("https://player.vimeo.com/"))
+                                    }
                                     if (isCliff && url == film.embedUrl) return false
                                     if (request.hasGesture() && request.url.scheme == "https") openLink(viewContext, url)
                                     return true

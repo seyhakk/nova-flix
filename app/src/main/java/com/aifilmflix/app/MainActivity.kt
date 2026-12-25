@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -659,8 +660,18 @@ private fun RecommendScreen(
     val pager = rememberPagerState(pageCount = { films.size })
     VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
         val film = films[page]
+        val active = pager.currentPage == page && !pager.isScrollInProgress
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             Artwork(film, Modifier.matchParentSize())
+            if (active) {
+                MutedAutoplayPreview(film, Modifier.matchParentSize())
+            }
+            Box(
+                Modifier.matchParentSize().clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { openDetails(film) }
+            )
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                 listOf(
                     Color.Black.copy(alpha = 0.42f),

@@ -15,6 +15,7 @@
   var params = new URLSearchParams(window.location.search);
   var provider = params.get('provider') || '';
   var videoId = params.get('videoId') || '';
+  var autoplay = params.get('autoplay') === '1';
   var khmerMode = true;
   var ready = false;
   var playing = false;
@@ -96,11 +97,14 @@
           height: '100%',
           videoId: videoId,
           playerVars: {
+            autoplay: autoplay ? 1 : 0,
             playsinline: 1,
             rel: 0,
             controls: 1,
             fs: 1,
             enablejsapi: 1,
+            modestbranding: 1,
+            iv_load_policy: 3,
             origin: window.location.origin
           },
           events: {
@@ -108,6 +112,9 @@
               clearTimeout(timer);
               ready = true;
               applyKhmerMode();
+              if (autoplay) {
+                try { player.playVideo(); } catch (e) {}
+              }
             },
             onStateChange: function (event) {
               playing = event.data === 1;
@@ -140,7 +147,8 @@
     var iframe = document.createElement('iframe');
     iframe.id = 'vimeo-player';
     iframe.src = 'https://player.vimeo.com/video/' + encodeURIComponent(videoId) +
-      '?playsinline=1&title=0&byline=0&portrait=0&badge=0&vimeo_logo=0&dnt=1&pip=0&controls=1';
+      '?playsinline=1&title=0&byline=0&portrait=0&badge=0&vimeo_logo=0&dnt=1&pip=0&controls=1' +
+      (autoplay ? '&autoplay=1' : '');
     iframe.allow = 'autoplay; fullscreen; picture-in-picture';
     iframe.setAttribute('allowfullscreen', '');
     host.appendChild(iframe);
@@ -151,6 +159,9 @@
         vimeoPlayer.ready().then(function () {
           ready = true;
           applyKhmerMode();
+          if (autoplay) {
+            vimeoPlayer.play().catch(function () {});
+          }
         }).catch(function () {
           setError('vimeo_ready_failed');
         });
