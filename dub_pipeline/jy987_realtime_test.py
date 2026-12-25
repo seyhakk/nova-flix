@@ -23,6 +23,7 @@ import time
 import urllib.parse
 import urllib.request
 import wave
+from array import array
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -137,7 +138,11 @@ def find_ffmpeg(ffmpeg_hint: str = "ffmpeg") -> str:
 
 
 def extract_audio(
-    local_playlist: Path, output_wav: Path, sample_rate: int, ffmpeg_hint: str = "ffmpeg"
+    local_playlist: Path,
+    output_wav: Path,
+    sample_rate: int,
+    ffmpeg_hint: str = "ffmpeg",
+    channels: int = 1,
 ) -> None:
     ffmpeg = find_ffmpeg(ffmpeg_hint)
     command = [
@@ -158,12 +163,165 @@ def extract_audio(
         "-ar",
         str(sample_rate),
         "-ac",
-        "1",
+        str(channels),
         str(output_wav),
     ]
     subprocess.run(command, check=True)
     if not output_wav.exists() or output_wav.stat().st_size < 1000:
         raise RuntimeError("ffmpeg did not produce audio")
+
+
+def separate_backing(
+    original_wav: Path, out_dir: Path, *, model: str = "htdemucs"
+) -> tuple[Path, Path]:
+    """Separate a stereo mix into vocals and no_vocals (music/SFX) with Demucs."""
+    separated_root = out_dir / "separated"
+    result_dir = separated_root / model / original_wav.stem
+    vocals_path = result_dir / "vocals.wav"
+    backing_path = result_dir / "no_vocals.wav"
+    if not vocals_path.exists() or not backing_path.exists():
+        print(f"[demucs] separating {original_wav.name} with {model} on CPU", flush=True)
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "demucs",
+                "--two-stems=vocals",
+                "-n",
+                model,
+                "-d",
+                "cpu",
+                "-o",
+                str(separated_root),
+                str(original_wav),
+            ],
+            check=True,
+        )
+    if not backing_path.exists():
+        raise RuntimeError(f"Demucs did not create {backing_path}")
+    return vocals_path, backing_path
+
+
+def trim_silence_pcm(pcm: bytes, sample_rate: int, threshold: int = 300, pad_ms: int = 30) -> bytes:
+    """Trim quiet leading/trailing padding from 16-bit mono PCM."""
+    if len(pcm) < 4:
+        return pcm
+    samples = array("h")
+    samples.frombytes(pcm[: len(pcm) // 2 * 2])
+    if not samples:
+        return b""
+    first = None
+    last = None
+    for index, value in enumerate(samples):
+        if abs(value) > threshold:
+            first = index
+            break
+    if first is None:
+        return b""
+    for index in range(len(samples) - 1, -1, -1):
+        if abs(samples[index]) > threshold:
+            last = index
+            break
+    if last is None or last < first:
+        return b""
+    pad = sample_rate * pad_ms // 1000
+    start = max(0, first - pad)
+    end = min(len(samples), last + pad + 1)
+    return samples[start:end].tobytes()
+
+
+def pcm_duration_ms(pcm: bytes, sample_rate: int) -> int:
+    return int(len(pcm) / (sample_rate * 2) * 1000)
+
+
+def mix_dubbed_track(
+    backing_wav: Path,
+    dialogue_wav: Path,
+    output_wav: Path,
+    *,
+    sample_rate: int,
+    ffmpeg_hint: str = "ffmpeg",
+) -> None:
+    """Mix the preserved music/SFX bed with centered Khmer dialogue."""
+    ffmpeg = find_ffmpeg(ffmpeg_hint)
+    filter_graph = (
+        "[0:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,"
+        "volume=0.95[bg];"
+        "[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=mono,"
+        "pan=stereo|c0=c0|c1=c0,volume=1.15,asplit=2[dub][sc];"
+        "[bg][sc]sidechaincompress=threshold=0.025:ratio=8:attack=15:release=280[ducked];"
+        "[ducked][dub]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+        "alimiter=limit=0.90[out]"
+    )
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            str(backing_wav),
+            "-i",
+            str(dialogue_wav),
+            "-filter_complex",
+            filter_graph,
+            "-map",
+            "[out]",
+            "-ar",
+            str(sample_rate),
+            "-ac",
+            "2",
+            str(output_wav),
+        ],
+        check=True,
+    )
+    if not output_wav.exists() or output_wav.stat().st_size < 1000:
+        raise RuntimeError("ffmpeg did not produce the mixed track")
+
+
+def mux_video_with_audio(
+    local_playlist: Path,
+    audio_wav: Path,
+    output_mp4: Path,
+    *,
+    ffmpeg_hint: str = "ffmpeg",
+) -> None:
+    ffmpeg = find_ffmpeg(ffmpeg_hint)
+    subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-allowed_extensions",
+            "ALL",
+            "-protocol_whitelist",
+            "file,crypto,data",
+            "-i",
+            str(local_playlist),
+            "-i",
+            str(audio_wav),
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-af",
+            "apad",
+            "-shortest",
+            str(output_mp4),
+        ],
+        check=True,
+    )
+    if not output_mp4.exists() or output_mp4.stat().st_size < 1000:
+        raise RuntimeError("ffmpeg did not produce the preview video")
 
 
 def openrouter_ws_url(model: str) -> str:
@@ -485,15 +643,15 @@ async def run_tts(
 
 
 async def run_microsoft_edge_tts(
-    texts: list[str],
+    cues: list[Cue],
     *,
     voice_id: str,
     rate: str,
     sample_rate: int,
     out_dir: Path,
     ffmpeg_hint: str,
-) -> list[bytes]:
-    """Synthesize each cue with Microsoft's Edge neural TTS voices."""
+) -> tuple[list[bytes], list[str]]:
+    """Synthesize Khmer cues and speed them up only when they overrun the next cue."""
     try:
         import edge_tts
     except ImportError as exc:
@@ -503,11 +661,12 @@ async def run_microsoft_edge_tts(
     cues_dir = out_dir / "tts_cues"
     cues_dir.mkdir(parents=True, exist_ok=True)
     pcm_chunks: list[bytes] = []
-    for index, text in enumerate(texts):
-        print(f"[microsoft-tts {index + 1}/{len(texts)}] voice={voice_id} chars={len(text)}", flush=True)
+    used_rates: list[str] = []
+
+    async def synth(text: str, cue_rate: str, index: int) -> bytes:
         mp3_path = cues_dir / f"cue_{index + 1:03d}.mp3"
         pcm_path = cues_dir / f"cue_{index + 1:03d}.pcm"
-        communicate = edge_tts.Communicate(text, voice_id, rate=rate)
+        communicate = edge_tts.Communicate(text, voice_id, rate=cue_rate)
         await communicate.save(str(mp3_path))
         subprocess.run(
             [
@@ -533,11 +692,38 @@ async def run_microsoft_edge_tts(
         pcm = pcm_path.read_bytes()
         if len(pcm) % 2:
             pcm = pcm[:-1]
-        if len(pcm) < 100:
-            raise RuntimeError(f"Microsoft TTS returned too little audio for cue {index + 1}")
-        pcm_chunks.append(pcm)
-        print(f"  -> {len(pcm)} PCM bytes", flush=True)
-    return pcm_chunks
+        return trim_silence_pcm(pcm, sample_rate)
+
+    for index, cue in enumerate(cues):
+        text = cue.khmer or cue.text
+        next_start = cues[index + 1].start_ms if index + 1 < len(cues) else cue.end_ms + 1200
+        allowed_ms = max(250, next_start - cue.start_ms - 40)
+        print(
+            f"[microsoft-tts {index + 1}/{len(cues)}] voice={voice_id} "
+            f"chars={len(text)} allowed={allowed_ms}ms",
+            flush=True,
+        )
+        best_pcm = await synth(text, rate, index)
+        best_rate = rate
+        duration = pcm_duration_ms(best_pcm, sample_rate)
+        if duration > allowed_ms * 1.03 and allowed_ms >= 250:
+            needed_pct = int(((duration / allowed_ms) - 1) * 100 + 0.999)
+            for pct in sorted({max(5, min(80, needed_pct)), 80}):
+                candidate_rate = f"+{pct}%"
+                if candidate_rate == best_rate:
+                    continue
+                candidate = await synth(text, candidate_rate, index)
+                candidate_duration = pcm_duration_ms(candidate, sample_rate)
+                if candidate_duration < duration:
+                    best_pcm, best_rate, duration = candidate, candidate_rate, candidate_duration
+                if duration <= allowed_ms * 1.03:
+                    break
+        if not best_pcm:
+            raise RuntimeError(f"Microsoft TTS returned no audio for cue {index + 1}")
+        pcm_chunks.append(best_pcm)
+        used_rates.append(best_rate)
+        print(f"  -> {len(best_pcm)} PCM bytes, {duration}ms at {best_rate}", flush=True)
+    return pcm_chunks, used_rates
 
 
 async def async_main(args: argparse.Namespace) -> int:
@@ -604,10 +790,9 @@ async def async_main(args: argparse.Namespace) -> int:
         print(f"  -> {cue.khmer}", flush=True)
     (out_dir / "km.vtt").write_text(build_vtt(cues), encoding="utf-8")
 
-    tts_texts = [cue.khmer or cue.text for cue in cues]
     if args.tts_provider == "edge":
-        pcm_list = await run_microsoft_edge_tts(
-            tts_texts,
+        pcm_list, tts_rates = await run_microsoft_edge_tts(
+            cues,
             voice_id=args.voice_id,
             rate=args.tts_rate,
             sample_rate=SAMPLE_RATE,
@@ -615,6 +800,7 @@ async def async_main(args: argparse.Namespace) -> int:
             ffmpeg_hint=args.ffmpeg,
         )
     else:
+        tts_texts = [cue.khmer or cue.text for cue in cues]
         pcm_list, _ = await run_tts(
             tts_texts,
             key,
@@ -624,10 +810,38 @@ async def async_main(args: argparse.Namespace) -> int:
             sample_rate=SAMPLE_RATE,
             out_dir=out_dir,
         )
+        tts_rates = [args.tts_rate] * len(cues)
     pcm_by_index = {cue.index: pcm for cue, pcm in zip(cues, pcm_list)}
     track, duration_ms = assemble_timeline(cues, pcm_by_index)
-    write_wav(out_dir / "km.wav", track)
+    dialogue_wav = out_dir / "km.wav"
+    write_wav(dialogue_wav, track)
     catalog_id = args.video_id if args.video_id.startswith("jy987:") else f"jy987:{args.video_id}"
+
+    mixed_audio: Path | None = None
+    preview_video: Path | None = None
+    backing_file: Path | None = None
+    if args.separate:
+        original_wav = out_dir / "original.wav"
+        if not original_wav.exists():
+            print("[extract] stereo original audio", flush=True)
+            extract_audio(
+                local_playlist, original_wav, SAMPLE_RATE, args.ffmpeg, channels=2
+            )
+        _, backing_file = separate_backing(original_wav, out_dir, model=args.demucs_model)
+        mixed_audio = out_dir / "final_mix.wav"
+        print(f"[mix] {backing_file} + {dialogue_wav} -> {mixed_audio}", flush=True)
+        mix_dubbed_track(
+            backing_file,
+            dialogue_wav,
+            mixed_audio,
+            sample_rate=SAMPLE_RATE,
+            ffmpeg_hint=args.ffmpeg,
+        )
+        preview_video = out_dir / f"{catalog_id.replace(':', '_')}_khmer_mix.mp4"
+        print(f"[mux] {preview_video}", flush=True)
+        mux_video_with_audio(
+            local_playlist, mixed_audio, preview_video, ffmpeg_hint=args.ffmpeg
+        )
     manifest = {
         "key": catalog_id,
         "platform": "jy987",
@@ -639,12 +853,19 @@ async def async_main(args: argparse.Namespace) -> int:
         "ttsModel": "microsoft-edge-tts" if args.tts_provider == "edge" else args.tts_model,
         "voiceId": args.voice_id,
         "ttsRate": args.tts_rate,
+        "ttsRatesUsed": tts_rates,
         "ttsLanguage": args.tts_language,
         "sourceLanguage": "zh",
         "translationModel": args.translate_model,
         "cueCount": len(cues),
         "sourceDurationMs": total_ms,
         "durationMs": duration_ms,
+        "backingPreserved": bool(args.separate),
+        "demucsModel": args.demucs_model if args.separate else None,
+        "dialogueFile": dialogue_wav.name,
+        "backingFile": str(backing_file.relative_to(out_dir)) if backing_file else None,
+        "mixedAudioFile": mixed_audio.name if mixed_audio else None,
+        "previewVideoFile": preview_video.name if preview_video else None,
         "cueTimings": [
             {
                 "index": cue.index,
@@ -658,7 +879,11 @@ async def async_main(args: argparse.Namespace) -> int:
     (out_dir / "dub.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    print(f"Wrote {out_dir / 'km.wav'} ({len(track)} PCM bytes, {duration_ms} ms)", flush=True)
+    print(f"Wrote {dialogue_wav} ({len(track)} PCM bytes, {duration_ms} ms)", flush=True)
+    if mixed_audio:
+        print(f"Final mix: {mixed_audio} ({mixed_audio.stat().st_size} bytes)", flush=True)
+    if preview_video:
+        print(f"Preview video: {preview_video} ({preview_video.stat().st_size} bytes)", flush=True)
     return 0
 
 
@@ -677,6 +902,12 @@ def main() -> int:
     parser.add_argument("--translate-model", default=DEFAULT_TRANSLATE_MODEL)
     parser.add_argument("--max-cues", type=int, default=None)
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument(
+        "--separate",
+        action="store_true",
+        help="Keep original music/SFX via Demucs separation and mix with Khmer dialogue",
+    )
+    parser.add_argument("--demucs-model", default="htdemucs")
     parser.add_argument("--ffmpeg", default="ffmpeg")
     args = parser.parse_args()
     return asyncio.run(async_main(args))

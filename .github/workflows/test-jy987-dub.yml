@@ -16,13 +16,18 @@ on:
       max_cues:
         description: "Limit translated/TTS cues for a quick test (0 = all)"
         required: true
-        default: "5"
+        default: "0"
         type: string
       voice_id:
         description: "Microsoft Khmer TTS voice ID"
         required: true
         default: "km-KH-SreymomNeural"
         type: string
+      separate:
+        description: "Keep original music/SFX with Demucs and mix with Khmer dialogue"
+        required: true
+        default: true
+        type: boolean
 
 concurrency:
   group: test-jy987-dub
@@ -31,32 +36,39 @@ concurrency:
 jobs:
   test-dub:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
 
-      - name: Install WebSocket client, ffmpeg binary and Microsoft TTS client
-        run: pip install "websockets>=14" imageio-ffmpeg edge-tts
+      - name: Install ffmpeg, Microsoft TTS client and CPU Demucs
+        run: |
+          python -m pip install --upgrade pip
+          pip install "websockets>=14" imageio-ffmpeg edge-tts numpy
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install demucs
 
       - name: Check ffmpeg
         run: python -I -c "import imageio_ffmpeg, subprocess; print(imageio_ffmpeg.get_ffmpeg_exe()); subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-version'], check=True, stdout=subprocess.DEVNULL)"
 
-      - name: Run STT, translation and Microsoft TTS
+      - name: Run STT, translation, Microsoft TTS and soundtrack-preserving mix
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           EMBED_URL: ${{ inputs.embed_url }}
           VIDEO_ID: ${{ inputs.video_id }}
           MAX_CUES: ${{ inputs.max_cues }}
           VOICE_ID: ${{ inputs.voice_id }}
+          SEPARATE: ${{ inputs.separate }}
         run: |
           set -euo pipefail
           test -n "$OPENROUTER_API_KEY" || { echo "OPENROUTER_API_KEY secret is not set" >&2; exit 1; }
           EXTRA=()
           if [ "$MAX_CUES" != "0" ]; then EXTRA+=(--max-cues "$MAX_CUES"); fi
+          if [ "$SEPARATE" = "true" ]; then EXTRA+=(--separate); fi
           python -I dub_pipeline/jy987_realtime_test.py \
             --embed-url "$EMBED_URL" \
             --video-id "$VIDEO_ID" \
