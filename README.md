@@ -29,7 +29,7 @@ python -I scraper\filter.py scraper\catalog.json --output scraper\filtered.json 
 python -I scraper\merge.py scraper\filtered.json --output merged.json
 ```
 
-The latest snapshot contains 14,750 AI movies/videos: 13,510 YouTube, 630 Vimeo and 610 CLIFF episode entries (filtered from 20,546 raw AI Film Flix entries plus CLIFF's free catalog).
+The latest snapshot contains 14,751 AI movies/videos: 13,510 YouTube, 630 Vimeo and 611 CLIFF episode entries (filtered from 20,546 raw AI Film Flix entries plus CLIFF's free catalog).
 
 Owner permission for AI Film Flix ingestion was confirmed on 2026-12-24. Operational rules are documented in `SCRAPING_PLAN.md`.
 
