@@ -627,8 +627,9 @@ async def async_main(args: argparse.Namespace) -> int:
     pcm_by_index = {cue.index: pcm for cue, pcm in zip(cues, pcm_list)}
     track, duration_ms = assemble_timeline(cues, pcm_by_index)
     write_wav(out_dir / "km.wav", track)
+    catalog_id = args.video_id if args.video_id.startswith("jy987:") else f"jy987:{args.video_id}"
     manifest = {
-        "key": f"jy987:{args.video_id}",
+        "key": catalog_id,
         "platform": "jy987",
         "videoId": args.video_id,
         "embedUrl": args.embed_url,
