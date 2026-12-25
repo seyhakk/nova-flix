@@ -61,7 +61,12 @@ internal fun resolveCliffStreamUrl(episodeId: String): String? =
     parseCliffPlaybackUrl(fetchCliffPlayback(episodeId))
 
 @Composable
-internal fun CliffPlayer(film: Film) {
+internal fun CliffPlayer(
+    film: Film,
+    startPositionMs: Long = 0L,
+    onProgress: (Long, Long) -> Unit = { _, _ -> },
+    onEnded: () -> Unit = {}
+) {
     var attempt by remember(film.embedUrl) { mutableIntStateOf(0) }
     var streamUrl by remember(film.embedUrl, attempt) { mutableStateOf<String?>(null) }
     var resolveError by remember(film.embedUrl, attempt) { mutableStateOf<String?>(null) }
@@ -77,7 +82,12 @@ internal fun CliffPlayer(film: Film) {
     }
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         when {
-            streamUrl != null -> NativeHlsPlayer(streamUrl!!, attempt, onRetry = { attempt++ })
+            streamUrl != null -> NativeHlsPlayer(
+                streamUrl!!, attempt, onRetry = { attempt++ },
+                startPositionMs = startPositionMs,
+                onProgress = onProgress,
+                onEnded = onEnded
+            )
             resolveError != null -> Column(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally

@@ -37,6 +37,7 @@ internal fun FilmDetailScreen(
     catalog: CatalogFeed,
     saved: Boolean,
     progress: PlaybackProgress?,
+    history: Map<String, WatchHistoryEntry>,
     onBack: () -> Unit,
     onPlay: () -> Unit,
     onPlayFilm: (Film) -> Unit,
@@ -46,6 +47,12 @@ internal fun FilmDetailScreen(
 ) {
     val context = LocalContext.current
     val episodes = remember(catalog.films, film.bookmarkId) { cliffEpisodes(catalog, film) }
+    val isSeries = episodes.size > 1
+    val resumeEpisode = remember(episodes, history) { seriesResumeEpisode(episodes, history) }
+    val watchedCount = remember(episodes, history) {
+        episodes.count { history[it.bookmarkId]?.completed == true }
+    }
+    val resumeOther = if (isSeries) resumeEpisode?.takeIf { it.bookmarkId != film.bookmarkId } else null
     val similar by produceState(
         initialValue = emptyList<Film>(),
         catalog.films,
@@ -105,7 +112,7 @@ internal fun FilmDetailScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        film.title,
+                        if (isSeries) film.seriesTitle else film.title,
                         color = Color.White,
                         fontSize = 30.sp,
                         lineHeight = 34.sp,
@@ -127,6 +134,15 @@ internal fun FilmDetailScreen(
                         film.views?.takeIf { it > 0L }?.let { views ->
                             Text("${formatCount(views)} views", color = Color.White.copy(alpha = 0.82f), fontSize = 13.sp)
                         }
+                    }
+                    if (isSeries) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "${episodes.size} episodes · $watchedCount watched" +
+                                (film.episodeLabel?.let { " · viewing $it" } ?: ""),
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = 12.sp
+                        )
                     }
                 }
             }
@@ -152,7 +168,7 @@ internal fun FilmDetailScreen(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
-                        onClick = onPlay,
+                        onClick = { if (resumeOther != null) onPlayFilm(resumeOther) else onPlay() },
                         modifier = Modifier.weight(1f).height(48.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -163,7 +179,11 @@ internal fun FilmDetailScreen(
                         Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            if (progress != null) "Continue watching" else "Watch now",
+                            when {
+                                resumeOther != null -> "Continue ${resumeOther.episodeLabel ?: "series"}"
+                                progress != null -> "Continue watching"
+                                else -> "Watch now"
+                            },
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             maxLines = 1,
@@ -203,17 +223,33 @@ internal fun FilmDetailScreen(
 
         if (episodes.size > 1) {
             item {
-                Text(
-                    "Episodes · ${episodes.size}",
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Episodes · ${episodes.size}", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "$watchedCount watched · ${episodes.size - watchedCount} remaining",
+                            color = NovaColors.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (resumeEpisode != null) {
+                        TextButton(onClick = { onPlayFilm(resumeEpisode) }) {
+                            Text(
+                                "Resume ${resumeEpisode.episodeLabel ?: "series"}",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
             }
             items(episodes, key = { it.bookmarkId }) { episode ->
                 EpisodeRow(
                     episode = episode,
                     selected = episode.bookmarkId == film.bookmarkId,
+                    entry = history[episode.bookmarkId],
                     onSelect = { onSelectFilm(episode) },
                     onPlay = { onPlayFilm(episode) }
                 )
@@ -254,6 +290,7 @@ internal fun FilmDetailScreen(
 private fun EpisodeRow(
     episode: Film,
     selected: Boolean,
+    entry: WatchHistoryEntry?,
     onSelect: () -> Unit,
     onPlay: () -> Unit
 ) {
@@ -272,15 +309,40 @@ private fun EpisodeRow(
                 if (episode.hasPlayableKhmer) {
                     KhmerBadge(Modifier.align(Alignment.BottomStart).padding(4.dp))
                 }
+                if (entry != null && !entry.completed && entry.timeMs > 0L && entry.durationMs > 0L) {
+                    LinearProgressIndicator(
+                        progress = { entry.fraction },
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
+                        color = NovaColors.secondary,
+                        trackColor = Color.Black.copy(alpha = 0.45f)
+                    )
+                }
             }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    episode.episodeLabel ?: "Episode",
-                    color = if (selected) NovaColors.primary else NovaColors.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.5.sp
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        episode.episodeLabel ?: "Episode",
+                        color = if (selected) NovaColors.primary else NovaColors.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.5.sp
+                    )
+                    if (entry?.completed == true) {
+                        Text(
+                            "Watched",
+                            color = NovaColors.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    } else if (entry != null && entry.timeMs > 0L && entry.durationMs > 0L) {
+                        Text(
+                            "${formatDuration(entry.timeMs)} / ${formatDuration(entry.durationMs)}",
+                            color = NovaColors.secondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
                 Text(
                     episode.episodeDisplayTitle,
                     fontWeight = FontWeight.SemiBold,

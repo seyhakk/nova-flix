@@ -231,12 +231,15 @@ private fun NovaFlixApp() {
             contentColor = MaterialTheme.colorScheme.onBackground
         ) {
             if (playing != null) {
+                val next = nextEpisode(feed, playing)
                 BackHandler { playingId = null }
                 FilmPlayerScreen(
                     film = playing,
                     onBack = { playingId = null },
                     startPositionMs = progress[playing.bookmarkId]?.timeMs ?: 0L,
                     preferKhmer = preferKhmerAudio,
+                    nextEpisode = next,
+                    onPlayNext = { next?.let(::play) },
                     onProgress = { timeMs, durationMs -> saveProgress(playing, timeMs, durationMs) }
                 )
             } else if (selected != null) {
@@ -247,6 +250,7 @@ private fun NovaFlixApp() {
                         catalog = feed,
                         saved = selected.bookmarkId in saved,
                         progress = progress[selected.bookmarkId],
+                        history = history,
                         onBack = { selectedId = null },
                         onPlay = { play(selected) },
                         onPlayFilm = ::play,
@@ -380,9 +384,21 @@ private fun HomeScreen(
     browse: (String?) -> Unit,
     openSettings: () -> Unit
 ) {
-    val slideshow = remember(feed.films, shuffleSeed) {
+    val fallbackSlideshow = remember(feed.films, shuffleSeed) {
         feed.slideshowPicksCached.shuffled(Random(shuffleSeed))
     }
+    val personalizedSlideshow by produceState(
+        initialValue = emptyList<Film>(),
+        feed.films,
+        history,
+        saved,
+        shuffleSeed
+    ) {
+        value = withContext(Dispatchers.Default) {
+            personalizedPicks(feed, history, saved, 8, shuffleSeed)
+        }
+    }
+    val slideshow = personalizedSlideshow.ifEmpty { fallbackSlideshow }
     val continueFilm = continueWatching(feed, progress, limit = 1).firstOrNull()
     val lastHistoryFilm = remember(feed.films, history) {
         history.entries.maxByOrNull { it.value.updatedAt }?.key?.let {
@@ -427,7 +443,14 @@ private fun HomeScreen(
             }
             if (slideshow.isNotEmpty()) {
                 item {
-                    RecommendationSlideshow(slideshow, saved, toggle, play, openDetails)
+                    RecommendationSlideshow(
+                        films = slideshow,
+                        personalized = personalizedSlideshow.isNotEmpty(),
+                        saved = saved,
+                        toggle = toggle,
+                        play = play,
+                        openDetails = openDetails
+                    )
                 }
             }
             if (continueFilm != null) {
@@ -607,6 +630,7 @@ private fun DashboardStatCard(
 @Composable
 private fun RecommendationSlideshow(
     films: List<Film>,
+    personalized: Boolean,
     saved: Set<String>,
     toggle: (Film) -> Unit,
     play: (Film) -> Unit,
@@ -627,6 +651,7 @@ private fun RecommendationSlideshow(
             val film = films[page]
             FeaturedCard(
                 film = film,
+                eyebrow = if (personalized) "PICKED FOR YOU" else "RECOMMENDED",
                 saved = film.bookmarkId in saved,
                 toggle = { toggle(film) },
                 onPlay = { play(film) },
@@ -698,6 +723,7 @@ internal fun Artwork(film: Film, modifier: Modifier, highQuality: Boolean = fals
 @Composable
 private fun FeaturedCard(
     film: Film,
+    eyebrow: String = "RECOMMENDED",
     saved: Boolean,
     toggle: () -> Unit,
     onPlay: () -> Unit,
@@ -711,9 +737,9 @@ private fun FeaturedCard(
         )))
         BookmarkButton(film, saved, toggle, Modifier.align(Alignment.TopEnd).padding(10.dp))
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(18.dp)) {
-            Text("RECOMMENDED", color = Color(0xFFF784BD), fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.5.sp)
+            Text(eyebrow, color = Color(0xFFF784BD), fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.5.sp)
             Spacer(Modifier.height(6.dp))
-            Text(film.title, color = Color.White, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(film.seriesTitle, color = Color.White, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Text("${film.genre}  ·  ${film.channel}", color = Color.White.copy(alpha = 0.82f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -799,7 +825,7 @@ internal fun FilmCard(
                 )
             }
         }
-        Text(film.title, Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(film.seriesTitle, Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (progress != null) {
             Text(
                 "${formatDuration(progress.timeMs)} / ${formatDuration(progress.durationMs)}",
@@ -829,13 +855,41 @@ private fun DiscoverScreen(
     watch: (Film) -> Unit
 ) {
     val options = remember(feed.genres) { listOf<String?>(null) + feed.genres }
+    var filterProvider by rememberSaveable { mutableStateOf<String?>(null) }
+    var khmerOnly by rememberSaveable { mutableStateOf(false) }
+    var typeFilter by rememberSaveable { mutableStateOf(DiscoverType.ALL.name) }
+    var minScore by rememberSaveable { mutableStateOf(0.0) }
+    var sortMode by rememberSaveable { mutableStateOf(DiscoverSort.RANDOM.name) }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
+    val filters = remember(filterProvider, khmerOnly, typeFilter, minScore, sortMode) {
+        DiscoverFilters(
+            provider = filterProvider?.let { name ->
+                VideoProvider.values().firstOrNull { it.name == name }
+            },
+            khmerOnly = khmerOnly,
+            type = DiscoverType.values().firstOrNull { it.name == typeFilter } ?: DiscoverType.ALL,
+            minScore = minScore,
+            sort = DiscoverSort.values().firstOrNull { it.name == sortMode } ?: DiscoverSort.RANDOM
+        )
+    }
+    fun resetFilters() {
+        filterProvider = null
+        khmerOnly = false
+        typeFilter = DiscoverType.ALL.name
+        minScore = 0.0
+        sortMode = DiscoverSort.RANDOM.name
+    }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val resultsByGenre by produceState<Map<String?, List<Film>>?>(
         initialValue = null,
         feed.films,
         query,
-        shuffleSeed
+        shuffleSeed,
+        filters
     ) {
-        value = withContext(Dispatchers.Default) { discoverByGenre(feed, query, shuffleSeed) }
+        value = withContext(Dispatchers.Default) {
+            discoverByGenre(feed, query, shuffleSeed, filters)
+        }
     }
     val episodeCounts = feed.episodeCounts
     val selectedPage = options.indexOf(genre).let { if (it >= 0) it else 0 }
@@ -918,7 +972,11 @@ private fun DiscoverScreen(
                     CircularProgressIndicator(color = NovaColors.primary)
                 }
             } else if (results.isEmpty()) {
-                EmptyState("No matching films", "Clear search and filters") { onQuery(""); onGenre(null) }
+                EmptyState("No matching films", "Clear search and filters") {
+                    onQuery("")
+                    onGenre(null)
+                    resetFilters()
+                }
             } else {
                 PullToRefreshBox(
                     isRefreshing = refreshing,
@@ -949,6 +1007,161 @@ private fun DiscoverScreen(
                 }
             }
         }
+        HorizontalDivider(color = NovaColors.onSurface.copy(alpha = 0.08f))
+        Surface(color = NovaColors.surface) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        filters.summary() ?: "Shuffled for you",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        if (filters.summary() != null) "Filters applied" else "Pull to refresh for a new order",
+                        fontSize = 10.sp,
+                        color = NovaColors.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+                if (filters.activeCount > 0) {
+                    TextButton(
+                        onClick = { resetFilters() },
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Text("Reset", fontSize = 12.sp)
+                    }
+                }
+                Button(
+                    onClick = { showFilters = true },
+                    modifier = Modifier.height(38.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.Default.Tune, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (filters.activeCount > 0) "Filters ${filters.activeCount}" else "Filters",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+    if (showFilters) {
+        ModalBottomSheet(
+            onDismissRequest = { showFilters = false },
+            sheetState = sheetState,
+            containerColor = NovaColors.surface
+        ) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp).padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Filters", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    if (filters.activeCount > 0) {
+                        TextButton(onClick = { resetFilters() }) { Text("Reset all") }
+                    }
+                }
+                FilterSection("Source") {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChoice("All", filterProvider == null) { filterProvider = null }
+                        VideoProvider.values().forEach { provider ->
+                            FilterChoice(provider.label, filterProvider == provider.name) {
+                                filterProvider = provider.name
+                            }
+                        }
+                    }
+                }
+                FilterSection("Type") {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DiscoverType.values().forEach { type ->
+                            FilterChoice(type.label, typeFilter == type.name) { typeFilter = type.name }
+                        }
+                    }
+                }
+                FilterSection("Sort") {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DiscoverSort.values().forEach { sort ->
+                            FilterChoice(sort.label, sortMode == sort.name) { sortMode = sort.name }
+                        }
+                    }
+                }
+                FilterSection("Minimum score") {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(0.0 to "Any", 7.0 to "7.0+", 8.0 to "8.0+", 9.0 to "9.0+").forEach { (value, label) ->
+                            FilterChoice(label, minScore == value) { minScore = value }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Khmer dub only", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(
+                            "Show titles with a Khmer audio track",
+                            color = NovaColors.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Switch(checked = khmerOnly, onCheckedChange = { khmerOnly = it })
+                }
+                Button(
+                    onClick = { showFilters = false },
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text("Show results", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterSection(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            title,
+            color = NovaColors.onSurfaceVariant,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        content()
+    }
+}
+
+@Composable
+private fun FilterChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (selected) NovaColors.primary else NovaColors.primaryContainer,
+        contentColor = if (selected) NovaColors.onPrimary else NovaColors.onPrimaryContainer
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1
+        )
     }
 }
 
@@ -1052,7 +1265,7 @@ private fun RecommendScreen(
                     Text(film.genre.uppercase(), color = Color(0xFFF784BD), fontSize = 11.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(film.title, color = Color.White, fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Black,
+                Text(film.seriesTitle, color = Color.White, fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Black,
                     maxLines = 4, overflow = TextOverflow.Ellipsis)
                 Text(film.channel, color = Color.White.copy(alpha = 0.78f), fontSize = 14.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)

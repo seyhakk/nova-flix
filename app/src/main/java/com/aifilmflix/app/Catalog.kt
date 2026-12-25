@@ -3,6 +3,7 @@
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
+import kotlin.random.Random
 
 internal enum class VideoProvider(val label: String) {
     YOUTUBE("YouTube"),
@@ -94,7 +95,9 @@ internal data class CatalogFeed(
     }
     internal val topRatedPicks: List<Film> by lazy { topRated(this, 20) }
     internal val slideshowPicksCached: List<Film> by lazy { slideshowPicks(this) }
-    internal val recommendPicksCached: List<Film> by lazy { films.shuffled().take(200) }
+    internal val recommendPicksCached: List<Film> by lazy {
+        collapseSeriesEpisodes(films.shuffled()).take(200)
+    }
     internal val filmsById: Map<String, Film> by lazy { films.associateBy { it.bookmarkId } }
     internal val episodesBySeries: Map<String, List<Film>> by lazy {
         films.filter { it.provider in EPISODE_PROVIDERS }
@@ -307,15 +310,84 @@ internal fun discover(catalog: CatalogFeed, query: String, genre: String?): List
     }
 }
 
+internal enum class DiscoverType(val label: String) {
+    ALL("All"),
+    MOVIES("Movies"),
+    SERIES("Series")
+}
+
+internal enum class DiscoverSort(val label: String) {
+    RANDOM("Shuffled"),
+    TOP_RATED("Top rated"),
+    MOST_VIEWED("Most viewed")
+}
+
+internal data class DiscoverFilters(
+    val provider: VideoProvider? = null,
+    val khmerOnly: Boolean = false,
+    val type: DiscoverType = DiscoverType.ALL,
+    val minScore: Double = 0.0,
+    val sort: DiscoverSort = DiscoverSort.RANDOM
+) {
+    val activeCount: Int
+        get() = listOf(
+            provider != null,
+            khmerOnly,
+            type != DiscoverType.ALL,
+            minScore > 0.0,
+            sort != DiscoverSort.RANDOM
+        ).count { it }
+
+    fun summary(): String? = buildList {
+        provider?.let { add(it.label) }
+        if (khmerOnly) add("Khmer dub")
+        if (type != DiscoverType.ALL) add(type.label)
+        if (minScore > 0.0) add("${minScore.toInt()}★+")
+        if (sort != DiscoverSort.RANDOM) add(sort.label)
+    }.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
+private fun filterDiscover(films: List<Film>, filters: DiscoverFilters): List<Film> {
+    if (filters.provider == null && !filters.khmerOnly &&
+        filters.type == DiscoverType.ALL && filters.minScore <= 0.0
+    ) return films
+    return films.filter { film ->
+        (filters.provider == null || film.provider == filters.provider) &&
+            (!filters.khmerOnly || film.hasPlayableKhmer) &&
+            when (filters.type) {
+                DiscoverType.ALL -> true
+                DiscoverType.MOVIES -> film.provider !in EPISODE_PROVIDERS
+                DiscoverType.SERIES -> film.provider in EPISODE_PROVIDERS
+            } &&
+            (filters.minScore <= 0.0 || (film.score ?: 0.0) >= filters.minScore)
+    }
+}
+
+private fun orderDiscover(films: List<Film>, filters: DiscoverFilters, shuffleSeed: Long): List<Film> =
+    when (filters.sort) {
+        DiscoverSort.TOP_RATED -> films.sortedWith(
+            compareByDescending<Film> { it.score ?: 0.0 }
+                .thenByDescending { it.views ?: 0L }
+                .thenBy { it.title }
+        )
+        DiscoverSort.MOST_VIEWED -> films.sortedWith(
+            compareByDescending<Film> { it.views ?: 0L }
+                .thenByDescending { it.score ?: 0.0 }
+                .thenBy { it.title }
+        )
+        DiscoverSort.RANDOM -> if (shuffleSeed == 0L) films else films.shuffled(Random(shuffleSeed))
+    }
+
 // Builds collapsed Discover results for every genre in one pass over matching films.
 // A non-zero shuffleSeed randomizes each page while staying stable until the next refresh.
 internal fun discoverByGenre(
     catalog: CatalogFeed,
     query: String,
-    shuffleSeed: Long = 0L
+    shuffleSeed: Long = 0L,
+    filters: DiscoverFilters = DiscoverFilters()
 ): Map<String?, List<Film>> {
-    val base = discover(catalog, query, null)
-    val matched = if (shuffleSeed == 0L) base else base.shuffled(kotlin.random.Random(shuffleSeed))
+    val base = filterDiscover(discover(catalog, query, null), filters)
+    val matched = orderDiscover(base, filters, shuffleSeed)
     val buckets = linkedMapOf<String, MutableList<Film>>()
     for (film in matched) {
         film.genres.mapNotNull(::normalizeGenre).distinct().forEach { genre ->
@@ -375,6 +447,23 @@ internal fun cliffEpisodes(catalog: CatalogFeed, film: Film): List<Film> {
     if (film.provider !in EPISODE_PROVIDERS) return listOf(film)
     return catalog.episodesBySeries[seriesCountKey(film)] ?: listOf(film)
 }
+
+internal fun nextEpisode(catalog: CatalogFeed, film: Film): Film? {
+    if (film.provider !in EPISODE_PROVIDERS) return null
+    val episodes = cliffEpisodes(catalog, film)
+    val index = episodes.indexOfFirst { it.bookmarkId == film.bookmarkId }
+    if (index < 0) return null
+    return episodes.getOrNull(index + 1)
+}
+
+internal fun seriesResumeEpisode(
+    episodes: List<Film>,
+    history: Map<String, WatchHistoryEntry>
+): Film? = episodes
+    .mapNotNull { episode -> history[episode.bookmarkId]?.let { episode to it } }
+    .filter { (_, entry) -> !entry.completed && entry.timeMs > 0L }
+    .maxByOrNull { it.second.updatedAt }
+    ?.first
 
 internal fun collapseSeriesEpisodes(films: List<Film>): List<Film> {
     val buckets = linkedMapOf<String, MutableList<Film>>()
@@ -442,28 +531,84 @@ internal fun slideshowPicks(catalog: CatalogFeed, limit: Int = 8): List<Film> {
     return base.shuffled().take(limit)
 }
 
+// Builds a local, account-free recommendation pool from saved titles and recent watch history.
+// Returns empty when there is no profile signal yet so Home can fall back to its random slideshow.
+internal fun personalizedPicks(
+    catalog: CatalogFeed,
+    history: Map<String, WatchHistoryEntry>,
+    saved: Set<String>,
+    limit: Int = 8,
+    seed: Long = 0L
+): List<Film> {
+    if (limit <= 0) return emptyList()
+    val byId = catalog.filmsById + seedCatalog.filmsById
+    val genreWeights = mutableMapOf<String, Double>()
+    fun addGenres(film: Film, weight: Double) {
+        film.genres.mapNotNull(::normalizeGenre).distinct().forEach { genre ->
+            genreWeights[genre] = (genreWeights[genre] ?: 0.0) + weight
+        }
+    }
+    history.entries.sortedByDescending { it.value.updatedAt }.take(24).forEachIndexed { index, (id, entry) ->
+        val film = byId[id] ?: return@forEachIndexed
+        val recency = 1.0 / (1.0 + index * 0.25)
+        val signal = if (entry.completed) 1.15 else 1.5
+        addGenres(film, signal * recency)
+    }
+    saved.forEach { id -> byId[id]?.let { addGenres(it, 1.75) } }
+    if (genreWeights.isEmpty()) return emptyList()
+
+    val consumed = history.keys + saved
+    val ranked = catalog.films.asSequence()
+        .filter { it.bookmarkId !in consumed }
+        .mapNotNull { film ->
+            val affinity = film.genres.mapNotNull(::normalizeGenre).distinct()
+                .sumOf { genreWeights[it] ?: 0.0 }
+            if (affinity <= 0.0) return@mapNotNull null
+            val quality = ((film.score ?: 0.0) / 10.0) * 3.0 +
+                ((film.views ?: 0L).coerceAtMost(5_000_000L).toDouble() / 5_000_000.0) * 1.5
+            film to (affinity * 5.0 + quality)
+        }
+        .sortedWith(
+            compareByDescending<Pair<Film, Double>> { it.second }
+                .thenByDescending { it.first.score ?: 0.0 }
+                .thenByDescending { it.first.views ?: 0L }
+                .thenBy { it.first.title }
+        )
+        .map { it.first }
+        .take((limit * 30).coerceAtLeast(200))
+        .toList()
+    val collapsed = collapseSeriesEpisodes(ranked)
+    val pool = collapsed.take((limit * 5).coerceAtLeast(limit))
+    val picked = if (seed == 0L) pool.take(limit) else pool.shuffled(Random(seed)).take(limit)
+    if (picked.size >= limit) return picked
+    val pickedIds = picked.mapTo(mutableSetOf()) { it.bookmarkId }
+    val fallback = slideshowPicks(catalog, limit * 3)
+        .filter { it.bookmarkId !in pickedIds && it.bookmarkId !in consumed }
+    return (picked + fallback).take(limit)
+}
+
 internal val Film.hasPlayableKhmer: Boolean
     get() = khmer != null && provider != VideoProvider.CLIFF
 
 internal fun filmsWithKhmer(catalog: CatalogFeed, limit: Int = 20): List<Film> =
     catalog.films.filter { it.khmer != null }.take(limit)
 
-internal fun topRated(catalog: CatalogFeed, limit: Int = 20): List<Film> = catalog.films
+internal fun topRated(catalog: CatalogFeed, limit: Int = 20): List<Film> = collapseSeriesEpisodes(catalog.films
     .filter { (it.score ?: 0.0) > 0.0 }
     .sortedWith(
         compareByDescending<Film> { it.score ?: 0.0 }
             .thenByDescending { it.views ?: 0L }
             .thenBy { it.title }
-    )
+    ))
     .take(limit)
 
-internal fun mostViewed(catalog: CatalogFeed, limit: Int = 20): List<Film> = catalog.films
+internal fun mostViewed(catalog: CatalogFeed, limit: Int = 20): List<Film> = collapseSeriesEpisodes(catalog.films
     .filter { (it.views ?: 0L) > 0L }
     .sortedWith(
         compareByDescending<Film> { it.views ?: 0L }
             .thenByDescending { it.score ?: 0.0 }
             .thenBy { it.title }
-    )
+    ))
     .take(limit)
 
 internal fun similarFilms(catalog: CatalogFeed, film: Film, limit: Int = 12): List<Film> {

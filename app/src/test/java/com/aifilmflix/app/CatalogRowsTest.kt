@@ -91,4 +91,55 @@ class CatalogRowsTest {
         assertEquals(2, seriesEpisodeCount(catalog, demo))
         assertEquals(1, seriesEpisodeCount(catalog, catalog.films.first { it.videoId == "yt-top" }))
     }
+
+    @Test fun discoverFiltersByProviderTypeKhmerAndScore() {
+        val khmerCliff = discoverByGenre(
+            catalog, "", 0L,
+            DiscoverFilters(provider = VideoProvider.CLIFF, type = DiscoverType.SERIES, khmerOnly = true)
+        )
+        assertTrue(khmerCliff[null].orEmpty().isEmpty())
+
+        val seriesOnly = discoverByGenre(catalog, "", 0L, DiscoverFilters(type = DiscoverType.SERIES))
+        assertEquals(3, seriesOnly[null]?.size)
+        assertTrue(seriesOnly[null]!!.all { it.provider == VideoProvider.CLIFF || it.provider == VideoProvider.JY987 })
+
+        val moviesOnly = discoverByGenre(catalog, "", 0L, DiscoverFilters(type = DiscoverType.MOVIES))
+        assertEquals(listOf("yt-low", "yt-top", "yt-viewed"), moviesOnly[null]?.map { it.videoId }?.sorted())
+
+        val topRatedOnly = discoverByGenre(catalog, "", 0L, DiscoverFilters(minScore = 9.0))
+        assertEquals(listOf("yt-top"), topRatedOnly[null]?.map { it.videoId })
+
+        val sorted = discoverByGenre(catalog, "", 0L, DiscoverFilters(sort = DiscoverSort.TOP_RATED))
+        assertEquals(listOf("yt-top", "yt-viewed", "yt-low"), sorted[null]?.take(3)?.map { it.videoId })
+    }
+
+    @Test fun personalizedPicksFollowHistoryAndSavedGenresWithoutAccount() {
+        assertTrue(personalizedPicks(catalog, emptyMap(), emptySet()).isEmpty())
+
+        val history = mapOf(
+            "YOUTUBE:yt-top" to WatchHistoryEntry(12_000L, 60_000L, 10L, completed = false)
+        )
+        val picked = personalizedPicks(catalog, history, emptySet(), limit = 1)
+        assertEquals(listOf("yt-low"), picked.map { it.videoId })
+
+        val saved = setOf("YOUTUBE:yt-low")
+        val savedPick = personalizedPicks(catalog, emptyMap(), saved, limit = 1)
+        assertEquals(listOf("yt-top"), savedPick.map { it.videoId })
+        assertTrue(savedPick.none { it.bookmarkId in saved })
+    }
+
+    @Test fun nextEpisodeAndResumeEpisodeFollowSeriesOrder() {
+        val episodeOne = catalog.films.first { it.videoId == "ep-1" }
+        val episodeTwo = catalog.films.first { it.videoId == "ep-2" }
+        assertEquals(episodeTwo, nextEpisode(catalog, episodeOne))
+        assertNull(nextEpisode(catalog, episodeTwo))
+
+        val episodes = cliffEpisodes(catalog, episodeTwo)
+        val history = mapOf(
+            "CLIFF:ep-1" to WatchHistoryEntry(12_000L, 60_000L, 10L, completed = false),
+            "CLIFF:ep-2" to WatchHistoryEntry(60_000L, 60_000L, 20L, completed = true)
+        )
+        assertEquals(episodeOne, seriesResumeEpisode(episodes, history))
+        assertNull(seriesResumeEpisode(episodes, mapOf("CLIFF:ep-2" to history.getValue("CLIFF:ep-2"))))
+    }
 }

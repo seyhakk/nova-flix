@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -74,11 +75,20 @@ internal fun FilmPlayerScreen(
     onBack: () -> Unit,
     startPositionMs: Long = 0L,
     preferKhmer: Boolean = true,
+    nextEpisode: Film? = null,
+    onPlayNext: (() -> Unit)? = null,
     onProgress: (Long, Long) -> Unit = { _, _ -> }
 ) {
+    val activity = LocalActivity.current
+    DisposableEffect(activity) {
+        val window = activity?.window
+        window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
     val supportsDub = film.khmer != null && film.provider != VideoProvider.CLIFF
     var useKhmer by remember(film.bookmarkId) { mutableStateOf(supportsDub && preferKhmer) }
     var audioNotice by remember(film.bookmarkId) { mutableStateOf<String?>(null) }
+    var playbackEnded by remember(film.bookmarkId) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         key(film.bookmarkId) {
             OfficialPlayer(
@@ -86,6 +96,7 @@ internal fun FilmPlayerScreen(
                 useKhmer = useKhmer,
                 startPositionMs = startPositionMs,
                 onProgress = onProgress,
+                onEnded = { playbackEnded = true },
                 onKhmerFailed = {
                     useKhmer = false
                     audioNotice = "Khmer audio unavailable; original audio restored."
@@ -109,6 +120,49 @@ internal fun FilmPlayerScreen(
                 colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
             ) {
                 Text(if (useKhmer) "Khmer" else "Original", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (playbackEnded && nextEpisode != null && onPlayNext != null) {
+            Surface(
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = Color.Black.copy(alpha = 0.88f)
+            ) {
+                Row(
+                    Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(Modifier.weight(1f, fill = false)) {
+                        Text(
+                            "UP NEXT",
+                            color = Color.White.copy(alpha = 0.7f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp
+                        )
+                        Text(
+                            listOfNotNull(nextEpisode.episodeLabel, nextEpisode.episodeDisplayTitle.takeIf { it != nextEpisode.title })
+                                .joinToString(" · ").ifBlank { nextEpisode.seriesTitle },
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            maxLines = 2
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            playbackEnded = false
+                            onPlayNext()
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text("Play next", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    IconButton(onClick = { playbackEnded = false }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Close, "Dismiss", tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
+                }
             }
         }
         audioNotice?.let { notice ->
@@ -272,14 +326,15 @@ private fun OfficialPlayer(
     useKhmer: Boolean,
     startPositionMs: Long,
     onProgress: (Long, Long) -> Unit,
+    onEnded: () -> Unit,
     onKhmerFailed: (String) -> Unit,
     onBack: () -> Unit
 ) {
     val supportsDub = film.khmer != null && film.provider != VideoProvider.CLIFF
     if (film.provider == VideoProvider.JY987) {
-        Jy987Player(film)
+        Jy987Player(film, startPositionMs, onProgress, onEnded)
     } else if (film.provider == VideoProvider.CLIFF) {
-        CliffPlayer(film)
+        CliffPlayer(film, startPositionMs, onProgress, onEnded)
     } else if (supportsDub) {
         DubbedPlayer(film, useKhmer, startPositionMs, onProgress, onKhmerFailed)
     } else if (film.provider == VideoProvider.YOUTUBE) {

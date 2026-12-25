@@ -1,20 +1,18 @@
 package com.aifilmflix.app
 
+import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -28,6 +26,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -87,7 +86,12 @@ internal fun resolveJy987StreamUrl(embedUrl: String): String? =
     parseJy987StreamUrl(fetchJy987Embed(embedUrl))
 
 @Composable
-internal fun Jy987Player(film: Film) {
+internal fun Jy987Player(
+    film: Film,
+    startPositionMs: Long = 0L,
+    onProgress: (Long, Long) -> Unit = { _, _ -> },
+    onEnded: () -> Unit = {}
+) {
     var attempt by remember(film.embedUrl) { mutableIntStateOf(0) }
     var streamUrl by remember(film.embedUrl, attempt) { mutableStateOf<String?>(null) }
     var resolveError by remember(film.embedUrl, attempt) { mutableStateOf<String?>(null) }
@@ -103,7 +107,12 @@ internal fun Jy987Player(film: Film) {
     }
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         when {
-            streamUrl != null -> NativeHlsPlayer(streamUrl!!, attempt, onRetry = { attempt++ })
+            streamUrl != null -> NativeHlsPlayer(
+                streamUrl!!, attempt, onRetry = { attempt++ },
+                startPositionMs = startPositionMs,
+                onProgress = onProgress,
+                onEnded = onEnded
+            )
             resolveError != null -> Column(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -117,10 +126,22 @@ internal fun Jy987Player(film: Film) {
 }
 
 @Composable
-internal fun NativeHlsPlayer(url: String, attempt: Int, onRetry: () -> Unit) {
+internal fun NativeHlsPlayer(
+    url: String,
+    attempt: Int,
+    onRetry: () -> Unit,
+    startPositionMs: Long = 0L,
+    onProgress: (Long, Long) -> Unit = { _, _ -> },
+    onEnded: () -> Unit = {}
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val prefs = remember(context) { context.getSharedPreferences("nova_flix", Context.MODE_PRIVATE) }
     var playbackError by remember(url, attempt) { mutableStateOf<String?>(null) }
+    var speed by remember { mutableStateOf(prefs.getFloat("playback_speed", 1f).coerceIn(0.5f, 2f)) }
+    var speedMenu by remember { mutableStateOf(false) }
+    val currentOnProgress by rememberUpdatedState(onProgress)
+    val currentOnEnded by rememberUpdatedState(onEnded)
     val exoPlayer = remember(url, attempt) {
         ExoPlayer.Builder(context).build().apply {
             setAudioAttributes(
@@ -131,8 +152,21 @@ internal fun NativeHlsPlayer(url: String, attempt: Int, onRetry: () -> Unit) {
                 true
             )
             setMediaItem(MediaItem.fromUri(url))
+            if (startPositionMs > 3_000L) seekTo(startPositionMs)
             prepare()
             playWhenReady = true
+        }
+    }
+    LaunchedEffect(exoPlayer, speed) {
+        exoPlayer.setPlaybackSpeed(speed)
+    }
+    LaunchedEffect(exoPlayer, url, attempt) {
+        while (true) {
+            delay(5_000L)
+            val duration = exoPlayer.duration
+            if (duration > 0L && exoPlayer.playbackState != Player.STATE_ENDED) {
+                currentOnProgress(exoPlayer.currentPosition, duration)
+            }
         }
     }
     DisposableEffect(exoPlayer, lifecycle, url, attempt) {
@@ -140,6 +174,14 @@ internal fun NativeHlsPlayer(url: String, attempt: Int, onRetry: () -> Unit) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 playbackError = "Playback failed."
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    val duration = exoPlayer.duration
+                    if (duration > 0L) currentOnProgress(duration, duration)
+                    currentOnEnded()
+                }
             }
         }
         exoPlayer.addListener(listener)
@@ -157,6 +199,10 @@ internal fun NativeHlsPlayer(url: String, attempt: Int, onRetry: () -> Unit) {
         onDispose {
             lifecycle.removeObserver(observer)
             exoPlayer.removeListener(listener)
+            val duration = exoPlayer.duration
+            if (duration > 0L && exoPlayer.currentPosition > 0L) {
+                currentOnProgress(exoPlayer.currentPosition, duration)
+            }
             exoPlayer.release()
         }
     }
@@ -173,6 +219,37 @@ internal fun NativeHlsPlayer(url: String, attempt: Int, onRetry: () -> Unit) {
             },
             update = { it.player = exoPlayer }
         )
+        if (playbackError == null) {
+            Box(
+                Modifier.align(Alignment.TopEnd).statusBarsPadding().displayCutoutPadding().padding(8.dp)
+            ) {
+                TextButton(
+                    onClick = { speedMenu = true },
+                    modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(20.dp)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
+                ) {
+                    Text(formatPlaybackSpeed(speed), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                DropdownMenu(expanded = speedMenu, onDismissRequest = { speedMenu = false }) {
+                    listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { option ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    formatPlaybackSpeed(option),
+                                    fontWeight = if (option == speed) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            onClick = {
+                                speed = option
+                                prefs.edit().putFloat("playback_speed", option).apply()
+                                speedMenu = false
+                            }
+                        )
+                    }
+                }
+            }
+        }
         playbackError?.let { message ->
             Column(
                 modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.8f)),
@@ -185,3 +262,6 @@ internal fun NativeHlsPlayer(url: String, attempt: Int, onRetry: () -> Unit) {
         }
     }
 }
+
+private fun formatPlaybackSpeed(speed: Float): String =
+    if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x"
