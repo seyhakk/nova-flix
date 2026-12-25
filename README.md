@@ -1,14 +1,16 @@
 # Nova Flix • Android preview 0.3.0
 
-Native Kotlin/Jetpack Compose film discovery app, Android 8.0 (API 26) and later. The Nova Flix name and graphic are temporary. Only the provider player uses a WebView. The AI Film Flix link opens externally from Profile.
+Native Kotlin/Jetpack Compose film discovery app, Android 8.0 (API 26) and later. The Nova Flix name and graphic are temporary. Only the provider player uses a WebView.
 
 ## Preview scope
 
-- Home: featured film with Play/Details actions, smart shelves (Continue watching, Khmer dubbed, CLIFF series, JY987 series, Top rated, Most watched), genre shortcuts and a rotating daily pick.
-- Detail: backdrop hero, provider and Khmer badges, title/channel/score/views, synopsis, local playback progress, Watch/Save actions, CLIFF episode list, external provider link and “More like this”.
-- Discover: search by title, channel or genre and combine with a genre filter. Saved and Discover use adaptive grids. Cards show provider and Khmer-dub badges.
-- Saved: local SharedPreferences bookmarks keyed by provider and video ID, including migration of the old title-based entries. No video download or offline playback.
-- Player: video-only full-screen player with a minimal overlay back button and an optional Khmer/Original audio toggle. JY987 and CLIFF episodes resolve their signed HLS stream and play natively with Media3 ExoPlayer (no site chrome or custom WebView controls); YouTube, Vimeo and Khmer-dubbed CLIFF entries use the WebView. CLIFF's watch page is isolated to `.cliff-player` with injected `cliff_clean.js`, and Vimeo embeds force hidden title/byline/portrait/badge/logo with `controls=1`. WebView fullscreen callbacks, page-load retry and local resume progress for Khmer-dub playback are retained. The app supplies its Android application ID as the HTTPS Referer for direct embeds. See [YouTube embedded player identification](https://developers.google.com/youtube/terms/required-minimum-functionality).
+- Bottom navigation: Home, Recommend, Discover, Profile.
+- Home: auto-advancing slideshow of random highly rated/popular picks, then Continue watching, source shelves (YouTube, Vimeo, CLIFF, JY987), Top rated, Most watched, genre shortcuts and a rotating daily pick.
+- Recommend: TikTok-style full-screen vertical feed of random picks with Play/Details actions.
+- Discover: search by title, channel or genre, source and genre filter chips, and a Pinterest-style two-column staggered grid with large 3:4 thumbnails and title/channel below each thumbnail.
+- Detail: backdrop hero, provider and Khmer badges, title/channel/score/views, synopsis, local playback progress, Watch/Save actions, CLIFF episode list and “More like this”.
+- Saved: local SharedPreferences bookmarks keyed by provider and video ID, including migration of the old title-based entries, shown inside Profile. No video download or offline playback.
+- Player: video-only full-screen player with a minimal overlay back button and an optional Khmer/Original audio toggle for YouTube/Vimeo dubs. JY987 and CLIFF episodes resolve their signed HLS stream and play natively with Media3 ExoPlayer (CLIFF always plays the original audio; no site chrome or custom WebView controls); YouTube, Vimeo and Khmer-dubbed entries use the WebView. Vimeo embeds force hidden title/byline/portrait/badge/logo with `controls=1`. WebView fullscreen callbacks, page-load retry and local resume progress for Khmer-dub playback are retained. The app supplies its Android application ID as the HTTPS Referer for direct embeds. See [YouTube embedded player identification](https://developers.google.com/youtube/terms/required-minimum-functionality).
 
 ## Scraped catalog pipeline
 

@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.PlayArrow
@@ -84,7 +83,7 @@ internal fun FilmDetailScreen(
                 Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ProviderBadge(film.provider)
-                        if (film.khmer != null) KhmerBadge()
+                        if (film.hasPlayableKhmer) KhmerBadge()
                         film.episodeLabel?.let { label ->
                             Text(
                                 label,
@@ -177,11 +176,6 @@ internal fun FilmDetailScreen(
                         }
                     }
                 }
-                OutlinedButton(onClick = { openLink(context, film.sourceUrl) }) {
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Open in ${film.provider.label}")
-                }
             }
         }
 
@@ -253,7 +247,7 @@ private fun EpisodeRow(
         ) {
             Box(Modifier.width(124.dp).aspectRatio(16f / 9).clip(RoundedCornerShape(10.dp))) {
                 Artwork(episode, Modifier.matchParentSize())
-                if (episode.khmer != null) {
+                if (episode.hasPlayableKhmer) {
                     KhmerBadge(Modifier.align(Alignment.BottomStart).padding(4.dp))
                 }
             }

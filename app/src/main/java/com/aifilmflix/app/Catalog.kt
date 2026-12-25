@@ -273,6 +273,30 @@ internal fun cliffSeriesPicks(catalog: CatalogFeed, limit: Int = 20): List<Film>
 internal fun jy987SeriesPicks(catalog: CatalogFeed, limit: Int = 20): List<Film> =
     seriesPicks(catalog, VideoProvider.JY987, limit)
 
+internal fun providerPicks(catalog: CatalogFeed, provider: VideoProvider, limit: Int = 20): List<Film> {
+    if (provider in EPISODE_PROVIDERS) return seriesPicks(catalog, provider, limit)
+    return catalog.films
+        .filter { it.provider == provider }
+        .sortedWith(
+            compareByDescending<Film> { it.score ?: 0.0 }
+                .thenByDescending { it.views ?: 0L }
+                .thenBy { it.title }
+        )
+        .take(limit)
+}
+
+internal fun slideshowPicks(catalog: CatalogFeed, limit: Int = 8): List<Film> {
+    val pool = (
+        topRated(catalog, 40) + mostViewed(catalog, 40) +
+            cliffSeriesPicks(catalog, 10) + jy987SeriesPicks(catalog, 10)
+        ).distinctBy { it.bookmarkId }
+    val base = if (pool.size >= limit) pool else catalog.films.ifEmpty { seedCatalog.films }
+    return base.shuffled().take(limit)
+}
+
+internal val Film.hasPlayableKhmer: Boolean
+    get() = khmer != null && provider != VideoProvider.CLIFF
+
 internal fun filmsWithKhmer(catalog: CatalogFeed, limit: Int = 20): List<Film> =
     catalog.films.filter { it.khmer != null }.take(limit)
 
