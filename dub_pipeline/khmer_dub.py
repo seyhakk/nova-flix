@@ -125,6 +125,7 @@ def _openrouter_request(
     retries: int = 4,
 ) -> bytes:
     url = f"{OPENROUTER_BASE}{path}"
+    key = key.replace(chr(0xFEFF), "").strip()
     headers = {
         "Authorization": f"Bearer {key}",
         "User-Agent": "NovaFlix/0.3 (Khmer dub pipeline)",
