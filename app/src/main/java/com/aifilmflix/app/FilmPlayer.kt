@@ -10,6 +10,8 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.*
 import android.widget.Toast
@@ -218,27 +220,61 @@ private fun playerWrapperUrl(film: Film): String {
         .path("/assets/player.html")
         .appendQueryParameter("provider", provider)
         .appendQueryParameter("videoId", film.videoId)
-        .appendQueryParameter("autoplay", "1")
+        .appendQueryParameter("autoplay", if (film.provider == VideoProvider.YOUTUBE) "0" else "1")
         .build()
         .toString()
 }
 
-private const val YOUTUBE_INLINE_PLAY_JS =
-    "(function(){var n=0;function tick(){var v=document.querySelector('video');" +
-        "if(v&&v.readyState>=2){if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});}" +
-        "if(!v.paused||n>16)return;}if(n++<20)setTimeout(tick,400);}tick();})();"
-
 private fun directEmbedUrl(film: Film): String {
-    val url = film.embedUrl
+    val url = if (film.provider == VideoProvider.YOUTUBE) {
+        film.embedUrl.replace("autoplay=1", "autoplay=0")
+    } else film.embedUrl
     if (film.provider != VideoProvider.YOUTUBE && film.provider != VideoProvider.VIMEO) return url
     val params = mutableListOf<String>()
-    if ("autoplay=" !in url) params += "autoplay=1"
+    if (film.provider == VideoProvider.VIMEO && "autoplay=" !in url) params += "autoplay=1"
     if (film.provider == VideoProvider.YOUTUBE) {
         if ("playsinline=" !in url) params += "playsinline=1"
         if ("rel=" !in url) params += "rel=0"
     }
     if (params.isEmpty()) return url
     return url + (if ('?' in url) "&" else "?") + params.joinToString("&")
+}
+
+private fun tapWebView(view: WebView, x: Float, y: Float) {
+    val now = SystemClock.uptimeMillis()
+    val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
+    view.dispatchTouchEvent(down)
+    down.recycle()
+    view.postDelayed({
+        if (view.isAttachedToWindow) {
+            val up = MotionEvent.obtain(now, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0)
+            view.dispatchTouchEvent(up)
+            up.recycle()
+        }
+    }, 70L)
+}
+
+private fun autoStartYouTube(view: WebView) {
+    var attempts = 0
+    fun poll() {
+        if (!view.isAttachedToWindow || view.width <= 0 || view.height <= 0) {
+            if (attempts++ < 20) view.postDelayed({ poll() }, 300L)
+            return
+        }
+        view.evaluateJavascript(
+            "(function(){var v=document.querySelector('video');" +
+                "if(!v)return 'none';return v.paused?'paused':'playing';})()"
+        ) { result ->
+            when (result?.trim('"')) {
+                "none" -> if (attempts++ < 20) view.postDelayed({ poll() }, 300L)
+                "paused" -> {
+                    tapWebView(view, view.width / 2f, view.height / 2f)
+                    if (attempts++ < 20) view.postDelayed({ poll() }, 500L)
+                }
+            }
+        }
+    }
+    view.postDelayed({ poll() }, 400L)
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -331,7 +367,7 @@ private fun DirectPlayer(film: Film) {
                                 override fun onPageFinished(view: WebView, url: String) {
                                     view.onResume()
                                     if (film.provider == VideoProvider.YOUTUBE) {
-                                        view.evaluateJavascript(YOUTUBE_INLINE_PLAY_JS, null)
+                                        autoStartYouTube(view)
                                     }
                                     if (film.provider == VideoProvider.CLIFF) {
                                         cliffCleanJs?.let { view.evaluateJavascript(it, null) }
@@ -399,6 +435,7 @@ private fun DubbedPlayer(
     var failed by remember { mutableStateOf(false) }
     var pageLoaded by remember { mutableStateOf(false) }
     var resumed by remember(film.bookmarkId, attempt) { mutableStateOf(false) }
+    var youtubeStarted by remember(film.bookmarkId, attempt) { mutableStateOf(false) }
     var lastReportedTime by remember(film.bookmarkId, attempt) { mutableLongStateOf(-1L) }
     var lastReportedPlaying by remember(film.bookmarkId, attempt) { mutableStateOf<Boolean?>(null) }
     val webViewState = remember { mutableStateOf<WebView?>(null) }
@@ -452,6 +489,19 @@ private fun DubbedPlayer(
                 null
             )
         }
+    }
+
+    LaunchedEffect(pageLoaded, snapshot.ready, webViewState.value) {
+        if (!pageLoaded || !snapshot.ready || youtubeStarted || isCliff ||
+            film.provider != VideoProvider.YOUTUBE
+        ) return@LaunchedEffect
+        val webView = webViewState.value ?: return@LaunchedEffect
+        webView.postDelayed({
+            if (webView.isAttachedToWindow && webView.width > 0 && webView.height > 0) {
+                tapWebView(webView, webView.width / 2f, webView.height / 2f)
+            }
+        }, 350L)
+        youtubeStarted = true
     }
 
     LaunchedEffect(pageLoaded, snapshot.ready) {
