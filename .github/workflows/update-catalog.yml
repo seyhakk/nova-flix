@@ -1,9 +1,7 @@
 name: Update catalog
 
 on:
-  schedule:
-    # every 6 hours at :17 UTC
-    - cron: "17 */6 * * *"
+  # Manual-only for now. Re-add a schedule block later to resume automatic refreshes.
   workflow_dispatch:
 
 concurrency:

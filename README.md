@@ -17,9 +17,9 @@ Native Kotlin/Jetpack Compose film discovery app, Android 8.0 (API 26) and later
 
 The app no longer scrapes the site from the device. A GitHub Action refreshes the catalog centrally and publishes a static feed; the APK only downloads that feed.
 
-- `.github/workflows/update-catalog.yml` scrapes `/features`, `/new`, `/shorts`, and `/series` every 6 hours at :17 UTC, runs `scraper/filter.py` to remove Indian-language/regional films, documentaries, music, trailers/tutorials and other non-AI-film entries, runs `scraper/filter_youtube.py` to drop YouTube videos whose oEmbed check reports age/embed restriction or removal, merges with `scraper/merge.py` (which normalizes genre labels — Chinese to English and duplicate variants merged), validates the result, and force-pushes a single-commit `catalog` branch.
+- `.github/workflows/update-catalog.yml` is currently **manual-only** (`workflow_dispatch`); the automatic 6-hour schedule is disabled. A run scrapes `/features`, `/new`, `/shorts`, and `/series`, runs `scraper/filter.py` to remove Indian-language/regional films, documentaries, music, trailers/tutorials and other non-AI-film entries, runs `scraper/filter_youtube.py` to drop YouTube videos whose oEmbed check reports age/embed restriction or removal, merges with `scraper/merge.py` (which normalizes genre labels — Chinese to English and duplicate variants merged), validates the result, and force-pushes a single-commit `catalog` branch.
 - GitHub Pages serves the feed at `https://seyhakk.github.io/nova-flix/catalog.json`.
-- `CatalogRepository.kt` fetches the feed with `If-None-Match` / `If-Modified-Since`, caches the JSON in `files/catalog_cache.json`, and revalidates on every app launch so metadata and image URLs stay in sync with the latest published catalog. Manual refresh lives in Profile. On a 304 it just updates the timestamp.
+- `CatalogRepository.kt` fetches the feed with `If-None-Match` / `If-Modified-Since`, caches the JSON in `files/catalog_cache.json`, and revalidates on every app launch so metadata and image URLs stay in sync with the latest published catalog. Pull-to-refresh on Home/Discover re-downloads the catalog; it does not trigger a scrape. On a 304 it just updates the timestamp.
 - Parsed catalog feeds are warmed on the IO dispatcher (genre index, home shelves, series episode map, bookmark lookup, recommendation pool). Discover genre buckets and Detail “More like this” rows are computed on `Dispatchers.Default`, avoiding large main-thread scans during first composition and scrolling.
 - YouTube artwork uses `maxresdefault.jpg` first and falls back to the catalog thumbnail (`hqdefault.jpg`) on load failure for sharper posters.
 - The seed catalog remains as an offline fallback if a fetch fails with no cache.
@@ -44,7 +44,7 @@ Owner permission for AI Film Flix ingestion was confirmed on 2026-12-24. Operati
 
 ## Automated catalog updates (GitHub Actions)
 
-`.github/workflows/update-catalog.yml` runs `scraper/scrape.py` and `scraper/filter.py` every 6 hours at :17 UTC (and on manual dispatch), validates the result with `scraper/validate.py`, then force-pushes a single-commit `catalog` branch containing `catalog.json`. This keeps the published feed at a stable URL without growing repository history:
+`.github/workflows/update-catalog.yml` is manual-only for now. A manual dispatch runs the scrapers and filters, validates the result with `scraper/validate.py`, then force-pushes a single-commit `catalog` branch containing `catalog.json`. This keeps the published feed at a stable URL without growing repository history:
 
 ```text
 https://raw.githubusercontent.com/<owner>/<repo>/catalog/catalog.json
@@ -52,7 +52,11 @@ https://raw.githubusercontent.com/<owner>/<repo>/catalog/catalog.json
 
 The repository must be public for that URL to be fetchable without a token (or use GitHub Pages on a plan that supports private Pages). Validation rejects runs with fewer than 500 films, duplicate provider+video IDs, missing required fields, or a film-count drop over 40% versus the previous published catalog, so a broken scrape never replaces the last good feed. No secrets are required; publishing uses the workflow's built-in `GITHUB_TOKEN`.
 
-To trigger a run manually: GitHub → Actions → "Update catalog" → Run workflow.
+To trigger a run manually: GitHub → Actions → "Update catalog" → Run workflow, or:
+
+```powershell
+gh workflow run update-catalog.yml --repo seyhakk/nova-flix
+```
 
 Metadata availability does not guarantee embeddability or availability in a particular region. Provider restrictions are handled by the provider, not the WebView page-load retry.
 
