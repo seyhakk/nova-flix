@@ -325,7 +325,8 @@ private fun SmartShelf(
                     toggle = { toggle(film) },
                     watch = { openDetails(film) },
                     modifier = Modifier.width(216.dp),
-                    progress = progress[film.bookmarkId]
+                    progress = progress[film.bookmarkId],
+                    showBadges = false
                 )
             }
         }
@@ -367,11 +368,7 @@ private fun FeaturedCard(
         )))
         BookmarkButton(film, saved, toggle, Modifier.align(Alignment.TopEnd).padding(10.dp))
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("RECOMMENDED", color = NovaColors.secondary, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.5.sp)
-                ProviderBadge(film.provider)
-                if (film.hasPlayableKhmer) KhmerBadge()
-            }
+            Text("RECOMMENDED", color = NovaColors.secondary, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.5.sp)
             Spacer(Modifier.height(6.dp))
             Text(film.title, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Text("${film.genre}  ·  ${film.channel}", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -435,16 +432,19 @@ internal fun FilmCard(
     watch: () -> Unit,
     modifier: Modifier,
     progress: PlaybackProgress? = null,
-    showBookmark: Boolean = true
+    showBookmark: Boolean = true,
+    showBadges: Boolean = true
 ) {
     Column(modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = watch)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(RoundedCornerShape(14.dp))) {
             Artwork(film, Modifier.matchParentSize())
-            ProviderBadge(film.provider, Modifier.align(Alignment.TopStart).padding(6.dp))
+            if (showBadges) {
+                ProviderBadge(film.provider, Modifier.align(Alignment.TopStart).padding(6.dp))
+            }
             if (showBookmark) {
                 BookmarkButton(film, saved, toggle, Modifier.align(Alignment.TopEnd).padding(4.dp))
             }
-            if (film.hasPlayableKhmer) {
+            if (showBadges && film.hasPlayableKhmer) {
                 KhmerBadge(Modifier.align(Alignment.BottomStart).padding(6.dp))
             }
             progress?.let {

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
@@ -72,6 +73,23 @@ internal fun FilmPlayerScreen(
     val supportsDub = film.khmer != null && film.provider != VideoProvider.CLIFF
     var useKhmer by remember(film.bookmarkId) { mutableStateOf(supportsDub) }
     var audioNotice by remember(film.bookmarkId) { mutableStateOf<String?>(null) }
+    val activity = LocalActivity.current
+    val autoFullscreen = film.provider == VideoProvider.YOUTUBE
+    DisposableEffect(autoFullscreen, activity) {
+        if (!autoFullscreen || activity == null) return@DisposableEffect onDispose {}
+        val window = activity.window
+        val previousOrientation = activity.requestedOrientation
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        val previousBehavior = bars.systemBarsBehavior
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            bars.systemBarsBehavior = previousBehavior
+            bars.show(WindowInsetsCompat.Type.systemBars())
+            activity.requestedOrientation = previousOrientation
+        }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         key(film.bookmarkId) {
             OfficialPlayer(
@@ -263,8 +281,9 @@ private fun DirectPlayer(film: Film) {
         var failed by remember { mutableStateOf(false) }
         var loading by remember { mutableStateOf(true) }
         BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-            val videoWidth = minOf(maxWidth, maxHeight * 16f / 9f)
-            val videoHeight = videoWidth * 9f / 16f
+            val youtubeFullscreen = film.provider == VideoProvider.YOUTUBE
+            val videoWidth = if (youtubeFullscreen) maxWidth else minOf(maxWidth, maxHeight * 16f / 9f)
+            val videoHeight = if (youtubeFullscreen) maxHeight else videoWidth * 9f / 16f
             if (maxWidth < 200.dp) {
                 Text("Player unavailable", Modifier.padding(12.dp), color = Color.White)
             } else if (failed) {
@@ -536,8 +555,9 @@ private fun DubbedPlayer(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        val videoWidth = minOf(maxWidth, maxHeight * 16f / 9f)
-        val videoHeight = videoWidth * 9f / 16f
+        val youtubeFullscreen = film.provider == VideoProvider.YOUTUBE
+        val videoWidth = if (youtubeFullscreen) maxWidth else minOf(maxWidth, maxHeight * 16f / 9f)
+        val videoHeight = if (youtubeFullscreen) maxHeight else videoWidth * 9f / 16f
         if (maxWidth < 200.dp) {
             Text("Player unavailable", Modifier.padding(12.dp), color = Color.White)
         } else if (failed) {
