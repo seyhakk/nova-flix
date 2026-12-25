@@ -39,7 +39,7 @@ class CatalogTest {
 
     @Test fun discoverIncludesFeaturedAndSupportsCombinedSearch() {
         assertEquals(seedCatalog.films, discover(seedCatalog, "", null))
-        assertEquals("NOMADS", discover(seedCatalog, "  d4 - studios ", "Sci-fi").single().title)
+        assertEquals("NOMADS", discover(seedCatalog, "  d4 - studios ", "Sci-Fi").single().title)
         assertEquals(seedCatalog.films.first(), discover(seedCatalog, "nomads", null).single())
         assertEquals("The Merman Who Loved A Human", discover(seedCatalog, "merman", "Fantasy").single().title)
         assertTrue(discover(seedCatalog, "NOMADS", "Horror").isEmpty())
@@ -51,6 +51,28 @@ class CatalogTest {
         val picks = seedCatalog.films.indices.map { dailyPick(seedCatalog, start.plusDays(it.toLong())) }
         assertEquals(seedCatalog.films.toSet(), picks.toSet())
         assertEquals(dailyPick(seedCatalog, start), dailyPick(seedCatalog, start.plusDays(seedCatalog.films.size.toLong())))
+    }
+
+    @Test fun parserMergesAndTranslatesGenres() {
+        val json = """
+            {"source":"test","films":[
+              {"title":"A","creator":"C","platform":"youtube","videoId":"aaaaaaaaaaa",
+               "genres":["sci-fi","Sci-Fi","脑洞悬疑","剧情","Drama","爱情","Romance","反转"],
+               "sourceUrl":"https://www.youtube.com/watch?v=aaaaaaaaaaa",
+               "embedUrl":"https://www.youtube.com/embed/aaaaaaaaaaa"},
+              {"title":"B","creator":"C","platform":"youtube","videoId":"bbbbbbbbbbb",
+               "genres":["古装仙侠","AI漫剧","其他","未知分类"],
+               "sourceUrl":"https://www.youtube.com/watch?v=bbbbbbbbbbb",
+               "embedUrl":"https://www.youtube.com/embed/bbbbbbbbbbb"}
+            ]}
+        """.trimIndent()
+        val feed = parseCatalogFeed(json)
+        assertEquals(listOf("Sci-Fi", "Sci-Fi Mystery", "Drama", "Romance", "Twist"), feed.films[0].genres)
+        assertEquals(listOf("Costume Fantasy", "AI Anime", "Other"), feed.films[1].genres)
+        assertEquals(listOf("AI Anime", "Costume Fantasy", "Drama", "Other", "Romance", "Sci-Fi", "Sci-Fi Mystery", "Twist"), feed.genres)
+        assertEquals(1, discover(feed, "", "Drama").size)
+        assertEquals(1, discover(feed, "", "Romance").size)
+        assertTrue(feed.genres.none { genre -> genre.any { it in '一'..'鿿' } })
     }
 
     @Test fun parserReadsScrapedFeed() {
@@ -70,7 +92,7 @@ class CatalogTest {
         val film = feed.films.single()
         assertEquals("Demo Film", film.title)
         assertEquals("Creator", film.channel)
-        assertEquals(listOf("action", "drama"), film.genres)
+        assertEquals(listOf("Action", "Drama"), film.genres)
         assertEquals(1_200_000L, film.views)
         assertEquals(9.1, film.score!!, 0.001)
         assertEquals("YOUTUBE:abcdefghijk", film.bookmarkId)

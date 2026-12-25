@@ -80,7 +80,8 @@ internal data class CatalogFeed(
     val generatedAt: String?
 ) {
     val featured: Film? get() = films.firstOrNull()
-    val genres: List<String> get() = films.flatMap { it.genres }.distinct().sorted()
+    val genres: List<String> get() = films.flatMap { it.genres }
+        .mapNotNull(::normalizeGenre).distinct().sorted()
     val discoverable: List<Film> get() = films
 
     internal fun toJson(): String {
@@ -141,7 +142,7 @@ internal fun parseCatalogFeed(json: String): CatalogFeed {
                 } else {
                     item.optString("genres").split(",").forEach { add(it.trim()) }
                 }
-            }.filter { it.isNotBlank() }.distinct()
+            }.filter { it.isNotBlank() }.mapNotNull(::normalizeGenre).distinct()
             val thumbnail = item.optString("thumbnail").takeIf { it.isNotBlank() && it != "null" }
                 ?: if (provider == VideoProvider.YOUTUBE) {
                     "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
@@ -178,15 +179,15 @@ internal fun parseCatalogFeed(json: String): CatalogFeed {
 
 internal val seedCatalog = CatalogFeed(
     films = listOf(
-        Film("nwfqf2VP7Eo", "NOMADS", "D4 - Studios", listOf("Sci-fi")),
-        Film("cO4s9ebGDOo", "The Last Sun-Eater: A Story of Betrayal and the Dying Light", "MP Entertainment", listOf("Sci-fi")),
-        Film("FskY7GVzwkQ", "AFTERFALL", "FaintLight Films", listOf("Sci-fi")),
+        Film("nwfqf2VP7Eo", "NOMADS", "D4 - Studios", listOf("Sci-Fi")),
+        Film("cO4s9ebGDOo", "The Last Sun-Eater: A Story of Betrayal and the Dying Light", "MP Entertainment", listOf("Sci-Fi")),
+        Film("FskY7GVzwkQ", "AFTERFALL", "FaintLight Films", listOf("Sci-Fi")),
         Film("3wAKPwTqoIA", "The Phone", "The Dread Tapes", listOf("Horror")),
         Film("P0IBbSaTj68", "The Merman Who Loved A Human", "Cinema Fictions", listOf("Fantasy")),
-        Film("Y86JZtNnZPM", "ICE PLANET", "AiO Films", listOf("Sci-fi")),
-        Film("agSrdYQwp2g", "THE OPERATOR", "EpicFrame Studios", listOf("Sci-fi")),
+        Film("Y86JZtNnZPM", "ICE PLANET", "AiO Films", listOf("Sci-Fi")),
+        Film("agSrdYQwp2g", "THE OPERATOR", "EpicFrame Studios", listOf("Sci-Fi")),
         Film("6N1-LUBrWIY", "The Last Viking: Army of the Dead", "Epic AI Films", listOf("Horror")),
-        Film("gLy44nVSleo", "The Sentient", "Ad Astra Production", listOf("Sci-fi"))
+        Film("gLy44nVSleo", "The Sentient", "Ad Astra Production", listOf("Sci-Fi"))
     ),
     source = "https://aifilmflix.com/",
     generatedAt = null
@@ -205,12 +206,66 @@ private val legacyBookmarkTitles = mapOf(
     "Nafrat Ki Aandhi" to "YOUTUBE:XQBO9wGKJU8"
 )
 
+private val genreAliases = mapOf(
+    "脑洞悬疑" to "Sci-Fi Mystery",
+    "反转" to "Twist",
+    "年代穿越" to "Period Time-Travel",
+    "女频恋爱" to "Romance",
+    "古装仙侠" to "Costume Fantasy",
+    "剧情" to "Drama",
+    "其他" to "Other",
+    "现代都市" to "Modern Urban",
+    "ai漫剧" to "AI Anime",
+    "爱情" to "Romance",
+    "sci-fi mystery" to "Sci-Fi Mystery",
+    "twist" to "Twist",
+    "period time-travel" to "Period Time-Travel",
+    "romance" to "Romance",
+    "costume fantasy" to "Costume Fantasy",
+    "science fiction" to "Sci-Fi",
+    "sci-fi" to "Sci-Fi",
+    "sci fi" to "Sci-Fi",
+    "drama" to "Drama",
+    "other" to "Other",
+    "modern urban" to "Modern Urban",
+    "ai anime" to "AI Anime",
+    "true-crime" to "Crime",
+    "true crime" to "Crime",
+    "crime" to "Crime",
+    "historical" to "History",
+    "history" to "History",
+    "bl" to "BL",
+    "mystery" to "Mystery",
+    "comedy" to "Comedy",
+    "horror" to "Horror",
+    "fantasy" to "Fantasy",
+    "action" to "Action",
+    "thriller" to "Thriller",
+    "pets" to "Pets",
+    "western" to "Western",
+    "family" to "Family"
+)
+
+internal fun normalizeGenre(raw: String): String? {
+    val cleaned = raw.trim().replace(Regex("\\s+"), " ").trimEnd('.')
+    if (cleaned.isBlank()) return null
+    genreAliases[cleaned.lowercase()]?.let { return it }
+    if (cleaned.any { it in '一'..'鿿' }) return "Other"
+    return cleaned.split(' ').joinToString(" ") { word ->
+        word.split('-').joinToString("-") { part ->
+            if (part.isEmpty()) part else part.replaceFirstChar { it.uppercase() }
+        }
+    }
+}
+
 internal fun discover(catalog: CatalogFeed, query: String, genre: String?): List<Film> {
     val term = query.trim()
     return catalog.films.filter { film ->
-        (genre == null || genre in film.genres) &&
+        val cleanGenres = film.genres.mapNotNull(::normalizeGenre)
+        (genre == null || normalizeGenre(genre) in cleanGenres) &&
             (term.isBlank() || film.title.contains(term, true) ||
-                film.channel.contains(term, true) || film.genre.contains(term, true))
+                film.channel.contains(term, true) ||
+                cleanGenres.any { it.contains(term, true) })
     }
 }
 

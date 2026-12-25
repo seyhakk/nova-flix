@@ -510,11 +510,8 @@ internal fun FilmCard(
 @Composable
 private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -> Unit, genre: String?, onGenre: (String?) -> Unit,
                            saved: Set<String>, toggle: (Film) -> Unit, watch: (Film) -> Unit) {
-    var source by rememberSaveable { mutableStateOf<VideoProvider?>(null) }
-    val results = remember(feed, query, genre, source) {
-        collapseSeriesEpisodes(
-            discover(feed, query, genre).filter { source == null || it.provider == source }
-        )
+    val results = remember(feed, query, genre) {
+        collapseSeriesEpisodes(discover(feed, query, genre))
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         Text("Discover", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), fontSize = 28.sp, fontWeight = FontWeight.Bold)
@@ -524,24 +521,17 @@ private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -
             trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Close, "Clear search") } })
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SuggestionChip(onClick = { source = null }, label = { Text("All sources") })
-            VideoProvider.entries.forEach { option ->
-                SuggestionChip(onClick = { source = option }, label = { Text(option.label) })
-            }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = genre == null, onClick = { onGenre(null) }, label = { Text("All genres") })
             feed.genres.forEach { option ->
                 FilterChip(selected = option == genre, onClick = { onGenre(option) }, label = { Text(option) })
             }
         }
         if (results.isEmpty()) {
-            EmptyState("No matching films", "Clear search and filters") { onQuery(""); onGenre(null); source = null }
+            EmptyState("No matching films", "Clear search and filters") { onQuery(""); onGenre(null) }
         } else {
             Text(if (results.size == 1) "1 title" else "${results.size} titles", Modifier.padding(start = 20.dp, top = 8.dp),
                 color = NovaColors.onSurfaceVariant, fontSize = 12.sp)
-            key(query, genre, source, feed.films.size) {
+            key(query, genre, feed.films.size) {
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
