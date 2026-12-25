@@ -38,7 +38,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
-import org.json.JSONTokener
 import java.util.Locale
 import kotlin.math.abs
 
@@ -215,25 +214,13 @@ private fun OfficialPlayer(
     onKhmerFailed: (String) -> Unit
 ) {
     val supportsDub = film.khmer != null
-    if (supportsDub) {
+    if (film.provider == VideoProvider.JY987) {
+        Jy987Player(film)
+    } else if (supportsDub) {
         DubbedPlayer(film, useKhmer, startPositionMs, onProgress, onKhmerFailed)
     } else {
         DirectPlayer(film)
     }
-}
-
-private const val JY987_EMBED_SCRIPT =
-    "(function(){var f=document.getElementById('external-player');return f&&f.src?f.src:'';})()"
-
-private fun parseEvaluatedString(raw: String?): String? {
-    if (raw.isNullOrBlank() || raw == "null") return null
-    return runCatching { (JSONTokener(raw).nextValue() as? String)?.takeIf { it.isNotBlank() } }.getOrNull()
-}
-
-private fun isAbPlayerUrl(url: String): Boolean {
-    val parsed = Uri.parse(url)
-    val host = parsed.host ?: return false
-    return parsed.scheme == "https" && (host == "abplayer.vip" || host.endsWith(".abplayer.vip"))
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -246,13 +233,6 @@ private fun DirectPlayer(film: Film) {
         if (film.provider == VideoProvider.CLIFF) {
             runCatching {
                 appContext.assets.open("cliff_clean.js").bufferedReader().use { it.readText() }
-            }.getOrNull()
-        } else null
-    }
-    val jy987PlayerJs = remember(appContext, film.provider) {
-        if (film.provider == VideoProvider.JY987) {
-            runCatching {
-                appContext.assets.open("jy987_player.js").bufferedReader().use { it.readText() }
             }.getOrNull()
         } else null
     }
@@ -274,20 +254,15 @@ private fun DirectPlayer(film: Film) {
             } else {
                 val observer = remember { mutableStateOf<LifecycleEventObserver?>(null) }
                 AndroidView(
-                    modifier = if (film.provider == VideoProvider.JY987) {
-                        Modifier.fillMaxSize()
-                    } else {
-                        Modifier.width(videoWidth).height(videoHeight)
-                    },
+                    modifier = Modifier.width(videoWidth).height(videoHeight),
                     factory = { context ->
-                        var jy987Direct = false
                         WebView(context).apply {
                             setBackgroundColor(android.graphics.Color.BLACK)
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
-                            settings.mediaPlaybackRequiresUserGesture = film.provider != VideoProvider.JY987
+                            settings.mediaPlaybackRequiresUserGesture = true
                             webChromeClient = chrome
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -295,8 +270,7 @@ private fun DirectPlayer(film: Film) {
                                     val url = request.url.toString()
                                     if (url == film.embedUrl) return false
                                     if (film.provider == VideoProvider.JY987 &&
-                                        ((url.startsWith("https://jy987.com/") && url.contains("/embed")) ||
-                                            isAbPlayerUrl(url))
+                                        url.startsWith("https://jy987.com/") && url.contains("/embed")
                                     ) return false
                                     if (request.hasGesture() && request.url.scheme == "https") {
                                         openLink(context, url)
@@ -306,28 +280,6 @@ private fun DirectPlayer(film: Film) {
                                 override fun onPageFinished(view: WebView, url: String) {
                                     if (film.provider == VideoProvider.CLIFF) {
                                         cliffCleanJs?.let { view.evaluateJavascript(it, null) }
-                                        loading = false
-                                        return
-                                    }
-                                    if (film.provider == VideoProvider.JY987) {
-                                        if (isAbPlayerUrl(url)) {
-                                            jy987Direct = true
-                                            loading = false
-                                            jy987PlayerJs?.let { view.evaluateJavascript(it, null) }
-                                            return
-                                        }
-                                        if (!jy987Direct) {
-                                            view.evaluateJavascript(JY987_EMBED_SCRIPT) { raw ->
-                                                val playerUrl = parseEvaluatedString(raw)
-                                                if (playerUrl != null && isAbPlayerUrl(playerUrl) && view.isAttachedToWindow) {
-                                                    jy987Direct = true
-                                                    view.loadUrl(playerUrl, mapOf("Referer" to "https://jy987.com/"))
-                                                } else {
-                                                    loading = false
-                                                }
-                                            }
-                                            return
-                                        }
                                     }
                                     loading = false
                                 }
