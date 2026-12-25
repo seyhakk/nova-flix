@@ -236015,7 +236015,27 @@
       "canonicalUrl": "https://watchcliff.com/en/work/work-4xq5yg",
       "description": "On a night when thunder roared, an unexpected warmth was offered to I-won. Yet, the reality that awaited after night passed remained cold. Enemies and captives, conflicting emotions and relationships.",
       "score": null,
-      "views": null
+      "views": null,
+      "khmer": {
+        "key": "cliff:024d2bbd-1f44-49ea-abda-1411cd6a5bbb",
+        "platform": "cliff",
+        "videoId": "024d2bbd-1f44-49ea-abda-1411cd6a5bbb",
+        "title": "Stalemate — EP.04",
+        "language": "km",
+        "generatedAt": "2026-12-25T02:47:39.126536+00:00",
+        "cueCount": 112,
+        "durationMs": 621935,
+        "translationModel": "meta-llama/llama-3.3-70b-instruct",
+        "ttsModelsUsed": [
+          "fish-audio/s3-pro:free",
+          "fish-audio/s2.1-pro-free:free"
+        ],
+        "sampleRate": 44100,
+        "channels": 1,
+        "audioUrl": "https://seyhakk.github.io/nova-flix/khmer/cliff-024d2bbd-1f44-49ea-abda-1411cd6a5bbb.wav",
+        "subtitlesUrl": "https://seyhakk.github.io/nova-flix/khmer/cliff-024d2bbd-1f44-49ea-abda-1411cd6a5bbb.km.vtt",
+        "manifestUrl": "https://seyhakk.github.io/nova-flix/khmer/cliff-024d2bbd-1f44-49ea-abda-1411cd6a5bbb.json"
+      }
     },
     {
       "id": "cliff:193a1397-9b4a-47bb-9aca-30afb4c9e647",
