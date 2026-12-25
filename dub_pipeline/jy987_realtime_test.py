@@ -471,7 +471,14 @@ async def run_tts(
 
 
 async def async_main(args: argparse.Namespace) -> int:
-    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    raw_key = os.environ.get("OPENROUTER_API_KEY", "")
+    key = raw_key.replace("﻿", "").strip().strip('"').strip("'")
+    key = "".join(ch for ch in key if 33 <= ord(ch) <= 126)
+    print(
+        f"OPENROUTER_API_KEY sanitized length={len(key)} "
+        f"headerSafe={bool(key) and all(33 <= ord(ch) <= 126 for ch in key)}",
+        flush=True,
+    )
     if not key and not args.prepare_only:
         print("ERROR: OPENROUTER_API_KEY is not set", file=sys.stderr)
         return 2
