@@ -18,7 +18,7 @@ Centralized ingest (GitHub Actions + `scraper/scrape.py`):
 - `scraper/merge.py` combines sources, dedupes by `platform:videoId` and sets `sources`/`generatedAt`/`count`.
 - `scraper/validate.py` rejects missing required fields, invalid platforms (YouTube, Vimeo, CLIFF, JY987), missing HTTPS embed/source URLs, duplicate provider+video IDs, fewer than 500 films, a `count`/films mismatch, or a film-count drop over 40% vs the previous published catalog.
 - Successful runs force-push a single-commit `catalog` branch; GitHub Pages serves it at `https://seyhakk.github.io/nova-flix/catalog.json`.
-- Latest snapshot: 14,168 AI movies/videos (13,510 YouTube, 630 Vimeo, 28 CLIFF episodes: 5 BL works plus all non-BL CLIFF works), 0 missing creators, 0 missing thumbnails, filtered from 20,546 AI Film Flix raw entries plus CLIFF's free catalog.
+- Latest snapshot: 15,928 AI movies/videos (13,510 YouTube, 630 Vimeo, 28 CLIFF episodes: 5 BL works plus all non-BL CLIFF works, 1,760 completed JY987 episodes from 40 works), 0 missing creators, 0 missing thumbnails, filtered from 20,546 AI Film Flix raw entries plus CLIFF's free catalog and JY987 completed catalog.
 
 Android app (`CatalogRepository`):
 
@@ -63,7 +63,7 @@ Only public catalog HTML routes linked from the site navigation. No hidden endpo
 - If the owner supplies an API or JSON export later, switch `CatalogRepository` to that source; the parser can remain as fallback.
 - Respect takedown/correction requests: update the site source and ship a refreshed catalog or parser change.
 - Watch the size of the direct scrape (20k+ films); monitor cache parse time and memory on low-end devices.
-- Khmer dub audio/subtitles are generated server-side from a supplied transcript and published under `khmer/` on the `catalog` branch. For CLIFF episodes the workflow can fetch the episode's public English/Korean WebVTT via `dub_pipeline/cliff_subtitle.py`. JY987 exposes no subtitle tracks; its AES-128 HLS audio must be decrypted and transcribed with an audio-input model before translation/TTS. The OpenRouter key exists only as the GitHub Actions secret `OPENROUTER_API_KEY`; it is never placed in the APK, repository files or generated manifests. Do not publish dub audio for a video unless the rights holder permits derivative audio; remove the corresponding `khmer/` files and index entry on a takedown request.
+- Khmer dub audio/subtitles are generated server-side from a supplied transcript and published under `khmer/` on the `catalog` branch. For CLIFF episodes the workflow can fetch the episode's public English/Korean WebVTT via `dub_pipeline/cliff_subtitle.py`. JY987 exposes no separate subtitle tracks (its vertical video has hardcoded Chinese subtitles); its AES-128 HLS audio can be decrypted to MPEG-TS and transcribed via OpenRouter `POST /api/v1/audio/transcriptions` (free `fish-audio/transcribe-2-pro:free`, 25 MB multipart cap) before translation/TTS. The OpenRouter key exists only as the GitHub Actions secret `OPENROUTER_API_KEY`; it is never placed in the APK, repository files or generated manifests. Do not publish dub audio for a video unless the rights holder permits derivative audio; remove the corresponding `khmer/` files and index entry on a takedown request.
 - YouTube and Vimeo entries with `khmer.audioUrl` play through the local `player.html` wrapper; CLIFF entries load the official watch page and inject `cliff_bridge.js` to mute its `<video>`. In both cases the Khmer track is synced natively with an Original audio toggle.
 
 ## Known limits

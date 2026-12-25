@@ -32,7 +32,7 @@ python -I scraper\filter.py scraper\catalog.json --output scraper\filtered.json 
 python -I scraper\merge.py scraper\filtered.json --output merged.json
 ```
 
-The latest snapshot contains 14,168 AI movies/videos: 13,510 YouTube, 630 Vimeo and 28 CLIFF episode entries (5 BL works plus all non-BL CLIFF works), filtered from 20,546 raw AI Film Flix entries plus CLIFF's free catalog; the JY987 completed-only scraper adds up to 40 works / 1,760 episodes per run with the default limits.
+The latest snapshot contains 15,928 AI movies/videos: 13,510 YouTube, 630 Vimeo, 28 CLIFF episode entries (5 BL works plus all non-BL CLIFF works) and 1,760 completed JY987 episodes from 40 works, filtered from 20,546 raw AI Film Flix entries plus CLIFF's free catalog and JY987's completed catalog.
 
 Owner permission for AI Film Flix ingestion was confirmed on 2026-12-24. Operational rules are documented in `SCRAPING_PLAN.md`.
 
@@ -80,7 +80,7 @@ python -I dub_pipeline\test_khmer_dub.py
 
 WAV output is large; for many episodes move `khmer/` to object storage (or transcode to MP3) instead of keeping every file on the `catalog` branch. Do not publish derivative audio for a title unless its rights holder permits it.
 
-JY987 Khmer-dub research: jy987 pages expose no subtitle/VTT/SRT tracks. The episode embed points at ABPlayer, which loads an AES-128 HLS `smart.m3u8`; the segment key and `.ts` segments are publicly reachable and decrypt to standard MPEG-TS. A viable pipeline is: resolve the embed iframe, parse `#EXT-X-KEY`/segments, decrypt with AES-128-CBC and the playlist IV, extract mono audio with ffmpeg, transcribe Chinese with an audio-input model (OpenRouter's only free audio-input model is `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`; paid options include `mistralai/voxtral-small-24b-2507` and `google/gemini-2.5-flash-lite`), then feed the SRT into the existing translation/TTS pipeline. This is not automated yet; each episode requires an ASR pass before `khmer_dub.py` can run.
+JY987 Khmer-dub research: jy987 pages expose no subtitle/VTT/SRT tracks. The episode embed points at ABPlayer, which loads an AES-128 HLS `smart.m3u8`; the segment key and `.ts` segments are publicly reachable and decrypt to standard MPEG-TS (verified: 16-byte key, IV `0x0`, decrypted segment starts with TS sync byte `0x47`). A viable pipeline is: resolve the embed iframe, parse `#EXT-X-KEY`/segments, decrypt with AES-128-CBC and the playlist IV, extract mono audio with ffmpeg, transcribe Chinese via OpenRouter's dedicated `POST /api/v1/audio/transcriptions` endpoint (free multilingual `fish-audio/transcribe-2-pro:free`; multipart cap 25 MB, so chunk segments), then feed the SRT into the existing translation/TTS pipeline. The ABPlayer embed was verified to play the HLS in a desktop browser; the video is vertical 9:16 and already has hardcoded Chinese subtitles, but no separate caption tracks, so ASR is still needed for timing. This is not automated yet; each episode requires an ASR pass before `khmer_dub.py` can run.
 
 ## Khmer dub playback (YouTube, Vimeo and CLIFF)
 
