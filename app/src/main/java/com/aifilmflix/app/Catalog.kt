@@ -255,6 +255,34 @@ internal fun cliffEpisodes(catalog: CatalogFeed, film: Film): List<Film> {
         .sortedWith(compareBy<Film> { it.episodeNumber ?: Int.MAX_VALUE }.thenBy { it.title })
 }
 
+internal fun collapseSeriesEpisodes(films: List<Film>): List<Film> {
+    val buckets = linkedMapOf<String, MutableList<Film>>()
+    for (film in films) {
+        val key = if (film.provider in EPISODE_PROVIDERS) {
+            "series:${film.provider}:${film.seriesKey}"
+        } else {
+            "film:${film.bookmarkId}"
+        }
+        buckets.getOrPut(key) { mutableListOf() }.add(film)
+    }
+    return buckets.values.map { episodes ->
+        val first = episodes.first()
+        if (first.provider in EPISODE_PROVIDERS) {
+            episodes.minWith(
+                compareBy<Film> { it.episodeNumber ?: Int.MAX_VALUE }.thenBy { it.title }
+            )
+        } else {
+            first
+        }
+    }
+}
+
+internal fun seriesEpisodeCount(catalog: CatalogFeed, film: Film): Int {
+    if (film.provider !in EPISODE_PROVIDERS) return 1
+    val key = film.seriesKey
+    return catalog.films.count { it.provider == film.provider && it.seriesKey == key }
+}
+
 private fun seriesPicks(catalog: CatalogFeed, provider: VideoProvider, limit: Int): List<Film> {
     return catalog.films
         .filter { it.provider == provider }

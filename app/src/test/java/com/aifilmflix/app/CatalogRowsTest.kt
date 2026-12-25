@@ -80,4 +80,15 @@ class CatalogRowsTest {
         assertTrue(similar.none { it.bookmarkId == top.bookmarkId })
         assertEquals("yt-low", similar.first().videoId)
     }
+
+    @Test fun collapsesSeriesEpisodesForDiscovery() {
+        val collapsed = collapseSeriesEpisodes(catalog.films)
+        assertEquals(
+            listOf("yt-low", "yt-top", "yt-viewed", "ep-1", "other-1", "111-ep01"),
+            collapsed.map { it.videoId }
+        )
+        val demo = catalog.films.first { it.videoId == "ep-1" }
+        assertEquals(2, seriesEpisodeCount(catalog, demo))
+        assertEquals(1, seriesEpisodeCount(catalog, catalog.films.first { it.videoId == "yt-top" }))
+    }
 }

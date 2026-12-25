@@ -512,7 +512,9 @@ private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -
                            saved: Set<String>, toggle: (Film) -> Unit, watch: (Film) -> Unit) {
     var source by rememberSaveable { mutableStateOf<VideoProvider?>(null) }
     val results = remember(feed, query, genre, source) {
-        discover(feed, query, genre).filter { source == null || it.provider == source }
+        collapseSeriesEpisodes(
+            discover(feed, query, genre).filter { source == null || it.provider == source }
+        )
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         Text("Discover", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), fontSize = 28.sp, fontWeight = FontWeight.Bold)
@@ -537,7 +539,7 @@ private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -
         if (results.isEmpty()) {
             EmptyState("No matching films", "Clear search and filters") { onQuery(""); onGenre(null); source = null }
         } else {
-            Text(if (results.size == 1) "1 film" else "${results.size} films", Modifier.padding(start = 20.dp, top = 8.dp),
+            Text(if (results.size == 1) "1 title" else "${results.size} titles", Modifier.padding(start = 20.dp, top = 8.dp),
                 color = NovaColors.onSurfaceVariant, fontSize = 12.sp)
             key(query, genre, source, feed.films.size) {
                 LazyVerticalStaggeredGrid(
@@ -548,7 +550,10 @@ private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -
                     verticalItemSpacing = 16.dp
                 ) {
                     staggeredItems(results, key = { it.bookmarkId }) { film ->
-                        DiscoverCard(film, film.bookmarkId in saved, { toggle(film) }, { watch(film) })
+                        val episodeCount = if (film.provider == VideoProvider.CLIFF || film.provider == VideoProvider.JY987) {
+                            seriesEpisodeCount(feed, film)
+                        } else 1
+                        DiscoverCard(film, film.bookmarkId in saved, { toggle(film) }, { watch(film) }, episodeCount)
                     }
                 }
             }
@@ -557,15 +562,34 @@ private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -
 }
 
 @Composable
-private fun DiscoverCard(film: Film, saved: Boolean, toggle: () -> Unit, watch: () -> Unit) {
+private fun DiscoverCard(
+    film: Film,
+    saved: Boolean,
+    toggle: () -> Unit,
+    watch: () -> Unit,
+    episodeCount: Int = 1
+) {
+    val episodic = film.provider == VideoProvider.CLIFF || film.provider == VideoProvider.JY987
+    val displayTitle = if (episodic) film.seriesTitle else film.title
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = watch)) {
         Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(16.dp))) {
             Artwork(film, Modifier.matchParentSize())
             ProviderBadge(film.provider, Modifier.align(Alignment.TopStart).padding(8.dp))
             BookmarkButton(film, saved, toggle, Modifier.align(Alignment.TopEnd).padding(4.dp))
+            if (episodic) {
+                Text(
+                    if (episodeCount > 1) "$episodeCount EP" else "1 EP",
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                        .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             if (film.hasPlayableKhmer) KhmerBadge(Modifier.align(Alignment.BottomStart).padding(8.dp))
         }
-        Text(film.title, Modifier.padding(top = 9.dp), fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+        Text(displayTitle, Modifier.padding(top = 9.dp), fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
             lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         Text(film.channel, Modifier.padding(top = 3.dp), color = NovaColors.onSurfaceVariant, fontSize = 12.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
