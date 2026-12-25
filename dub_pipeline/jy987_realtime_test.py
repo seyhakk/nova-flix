@@ -333,24 +333,98 @@ def _sanitize_event(event: dict) -> dict:
     return event
 
 
-async def run_stt(
-    audio_wav: Path,
+def _rms_level(pcm: bytes, offset: int, frame_bytes: int) -> float:
+    """Coarse mean absolute level of a PCM frame (sampled every 32nd sample)."""
+    total = 0
+    count = 0
+    pos = offset
+    end = offset + frame_bytes
+    while pos + 2 <= end:
+        total += abs(int.from_bytes(pcm[pos : pos + 2], "little", signed=True))
+        count += 1
+        pos += 64
+    return total / max(1, count)
+
+
+def plan_segments(
+    pcm: bytes, sample_rate: int, *, segment_ms: int = 30000, search_ms: int = 2500
+) -> list[tuple[int, int]]:
+    """Split PCM at quiet points near nominal boundaries.
+
+    The realtime STT endpoint drops audio beyond roughly 45s per connection and
+    kills slow streams with a keepalive timeout, so each connection gets a
+    short segment cut in a pause to avoid slicing words.
+    """
+    bytes_per_ms = sample_rate * 2 / 1000.0
+    total = len(pcm)
+    total_ms = total / bytes_per_ms
+    if total_ms <= segment_ms + search_ms + 1000:
+        return [(0, total)]
+    min_gap = int(bytes_per_ms * 5000)
+    points = [0]
+    last_ms = 0.0
+    while total_ms - last_ms > segment_ms * 1.5:
+        lo = max(points[-1] + min_gap, int((last_ms + segment_ms - search_ms) * bytes_per_ms))
+        hi = min(total - int(bytes_per_ms * 1000), int((last_ms + segment_ms + search_ms) * bytes_per_ms))
+        if hi <= lo:
+            break
+        frame = int(bytes_per_ms * 100)
+        best_offset, best_level = lo, None
+        pos = lo
+        while pos + frame <= hi:
+            level = _rms_level(pcm, pos, frame)
+            if best_level is None or level < best_level:
+                best_offset, best_level = pos, level
+            pos += frame
+        points.append(best_offset)
+        last_ms = best_offset / bytes_per_ms
+    points.append(total)
+    segments: list[tuple[int, int]] = []
+    for index in range(len(points) - 1):
+        start, end = points[index], points[index + 1]
+        if end - start >= int(bytes_per_ms * 2000):
+            segments.append((start, end))
+    if not segments:
+        segments = [(0, total)]
+    return segments
+
+
+def _offset_event(event: dict, offset_ms: int) -> dict:
+    """Shift word timestamps of a segment event by the segment start time."""
+    event["segmentOffsetMs"] = offset_ms
+    result = event.get("result") if isinstance(event.get("result"), dict) else None
+    if result is None:
+        return event
+    transcription = result.get("transcription")
+    if not isinstance(transcription, dict):
+        return event
+    for item in transcription.get("wordTimestamps") or []:
+        if not isinstance(item, dict):
+            continue
+        for start_key, end_key in (("startTimeMs", "endTimeMs"), ("start_time_ms", "end_time_ms")):
+            if start_key not in item:
+                continue
+            try:
+                start_val = int(item[start_key])
+                end_val = int(item[end_key]) if end_key in item else start_val
+            except (TypeError, ValueError):
+                continue
+            item[start_key] = start_val + offset_ms
+            item[end_key] = end_val + offset_ms
+    return event
+
+
+async def _run_stt_segment(
+    seg_pcm: bytes,
+    sample_rate: int,
     key: str,
     *,
     model: str,
     language: str,
-    out_dir: Path,
+    index: int,
+    count: int,
 ) -> list[dict]:
-    try:
-        from websockets.asyncio.client import connect
-    except ImportError as exc:
-        raise RuntimeError("Install websockets>=14 (pip install websockets)") from exc
-
-    with wave.open(str(audio_wav), "rb") as handle:
-        if handle.getnchannels() != 1 or handle.getsampwidth() != 2:
-            raise RuntimeError("STT input must be mono 16-bit PCM")
-        sample_rate = handle.getframerate()
-        pcm = handle.readframes(handle.getnframes())
+    from websockets.asyncio.client import connect
 
     events: list[dict] = []
     headers = {"Authorization": f"Bearer {key}", "User-Agent": "NovaFlix/0.3 realtime test"}
@@ -378,20 +452,22 @@ async def run_stt(
         chunk_ms = 100
         chunk_bytes = sample_rate * 2 * chunk_ms // 1000
         chunks = 0
-        for offset in range(0, len(pcm), chunk_bytes):
-            chunk = pcm[offset : offset + chunk_bytes]
+        for offset in range(0, len(seg_pcm), chunk_bytes):
+            chunk = seg_pcm[offset : offset + chunk_bytes]
             await socket.send(json.dumps({"audioChunk": {"content": base64.b64encode(chunk).decode("ascii")}}))
             chunks += 1
-            # Feed at ~realtime; flooding the socket makes the server drop early audio.
-            await asyncio.sleep(chunk_ms / 1000 * 0.75)
-        print(f"STT sent {chunks} audio chunks ({len(pcm)} bytes)", flush=True)
+            if chunks % 25 == 0:
+                await asyncio.sleep(0.02)
+        print(f"STT[{index}/{count}] sent {chunks} chunks ({len(seg_pcm)} bytes)", flush=True)
         # Direct docs: closeStream instead of endTurn after the same audio.
         await socket.send(json.dumps({"closeStream": {}}))
 
-        deadline = time.monotonic() + 180
+        deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             try:
-                raw = await asyncio.wait_for(socket.recv(), timeout=min(30, max(1, deadline - time.monotonic())))
+                raw = await asyncio.wait_for(
+                    socket.recv(), timeout=min(20, max(1, deadline - time.monotonic()))
+                )
             except asyncio.TimeoutError:
                 print("STT receive timeout", file=sys.stderr, flush=True)
                 break
@@ -416,15 +492,54 @@ async def run_stt(
                 final = transcription.get("isFinal")
                 words = transcription.get("wordTimestamps") or []
                 print(
-                    f"STT {'FINAL' if final else 'partial'}: {text!r} words={len(words)}",
+                    f"STT[{index}/{count}] {'FINAL' if final else 'partial'}: {text!r} words={len(words)}",
                     flush=True,
                 )
             elif event.get("error") or event.get("message_type") == "error":
                 print(f"STT error event: {json.dumps(event, ensure_ascii=False)[:600]}", file=sys.stderr, flush=True)
-    (out_dir / "stt_events.json").write_text(
-        json.dumps(events, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
     return events
+
+
+async def run_stt(
+    audio_wav: Path,
+    key: str,
+    *,
+    model: str,
+    language: str,
+    out_dir: Path,
+    segment_ms: int = 30000,
+) -> list[dict]:
+    try:
+        from websockets.asyncio.client import connect  # noqa: F401  (used per segment)
+    except ImportError as exc:
+        raise RuntimeError("Install websockets>=14 (pip install websockets)") from exc
+
+    with wave.open(str(audio_wav), "rb") as handle:
+        if handle.getnchannels() != 1 or handle.getsampwidth() != 2:
+            raise RuntimeError("STT input must be mono 16-bit PCM")
+        sample_rate = handle.getframerate()
+        pcm = handle.readframes(handle.getnframes())
+
+    segments = plan_segments(pcm, sample_rate, segment_ms=segment_ms)
+    print(f"STT splitting {len(pcm)} bytes into {len(segments)} segments", flush=True)
+    merged: list[dict] = []
+    for index, (start, end) in enumerate(segments):
+        offset_ms = int(start / (sample_rate * 2) * 1000)
+        print(f"STT segment {index + 1}/{len(segments)}: {offset_ms}ms +{end - start} bytes", flush=True)
+        events = await _run_stt_segment(
+            pcm[start:end],
+            sample_rate,
+            key,
+            model=model,
+            language=language,
+            index=index + 1,
+            count=len(segments),
+        )
+        merged.extend(_offset_event(event, offset_ms) for event in events)
+    (out_dir / "stt_events.json").write_text(
+        json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return merged
 
 
 def collect_transcript(events: list[dict]) -> tuple[str, list[dict]]:
