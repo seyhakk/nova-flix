@@ -39,11 +39,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install WebSocket client
-        run: pip install "websockets>=14"
+      - name: Install WebSocket client and ffmpeg binary
+        run: pip install "websockets>=14" imageio-ffmpeg
 
       - name: Check ffmpeg
-        run: ffmpeg -version | head -n 1
+        run: python -I -c "import imageio_ffmpeg, subprocess; print(imageio_ffmpeg.get_ffmpeg_exe()); subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-version'], check=True, stdout=subprocess.DEVNULL)"
 
       - name: Run STT, translation and TTS
         env:

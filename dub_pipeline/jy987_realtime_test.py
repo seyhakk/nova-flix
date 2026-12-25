@@ -127,6 +127,13 @@ def extract_audio(
     if not ffmpeg and Path(ffmpeg_hint).is_file():
         ffmpeg = ffmpeg_hint
     if not ffmpeg:
+        try:
+            import imageio_ffmpeg  # optional fallback on runners without system ffmpeg
+
+            ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            ffmpeg = None
+    if not ffmpeg:
         raise RuntimeError(f"ffmpeg is not installed (looked for {ffmpeg_hint!r})")
     command = [
         ffmpeg,
