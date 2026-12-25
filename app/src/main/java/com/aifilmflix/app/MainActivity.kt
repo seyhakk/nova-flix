@@ -13,6 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
@@ -44,9 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import coil.compose.AsyncImage
-import java.time.LocalDate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -216,29 +215,17 @@ private fun HomeScreen(
     play: (Film) -> Unit,
     browse: (String?) -> Unit
 ) {
-    var date by remember { mutableStateOf(LocalDate.now()) }
-    LifecycleResumeEffect(Unit) {
-        date = LocalDate.now()
-        onPauseOrDispose { }
-    }
     val slideshow = remember(feed.films) { slideshowPicks(feed) }
-    val pick = dailyPick(feed, date)
     val continueRow = continueWatching(feed, progress)
-    val youtubeRow = remember(feed.films) { providerPicks(feed, VideoProvider.YOUTUBE) }
-    val vimeoRow = remember(feed.films) { providerPicks(feed, VideoProvider.VIMEO) }
-    val cliffRow = remember(feed.films) { cliffSeriesPicks(feed) }
-    val jy987Row = remember(feed.films) { jy987SeriesPicks(feed) }
-    val ratedRow = remember(feed.films) { topRated(feed) }
-    val viewedRow = remember(feed.films) { mostViewed(feed) }
+    val ratedRow = remember(feed.films) { topRated(feed, 20) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        verticalArrangement = Arrangement.spacedBy(22.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("NOVA", fontWeight = FontWeight.Black, fontSize = 23.sp, letterSpacing = 1.sp)
                 Text("FLIX", color = NovaColors.secondary, fontWeight = FontWeight.Black, fontSize = 23.sp, letterSpacing = 1.sp)
                 Spacer(Modifier.weight(1f))
-                Text("${feed.films.size} titles", color = NovaColors.onSurfaceVariant, fontSize = 12.sp)
                 IconButton(onClick = { browse(null) }) { Icon(Icons.Default.Search, "Search films") }
             }
         }
@@ -259,34 +246,9 @@ private fun HomeScreen(
                 )
             }
         }
-        if (youtubeRow.isNotEmpty()) {
-            item {
-                SmartShelf("From YouTube", youtubeRow, saved, progress, toggle, openDetails)
-            }
-        }
-        if (vimeoRow.isNotEmpty()) {
-            item {
-                SmartShelf("From Vimeo", vimeoRow, saved, progress, toggle, openDetails)
-            }
-        }
-        if (cliffRow.isNotEmpty()) {
-            item {
-                SmartShelf("CLIFF series", cliffRow, saved, progress, toggle, openDetails)
-            }
-        }
-        if (jy987Row.isNotEmpty()) {
-            item {
-                SmartShelf("JY987 series", jy987Row, saved, progress, toggle, openDetails)
-            }
-        }
         if (ratedRow.isNotEmpty()) {
             item {
-                SmartShelf("Top rated", ratedRow, saved, progress, toggle, openDetails)
-            }
-        }
-        if (viewedRow.isNotEmpty()) {
-            item {
-                SmartShelf("Most watched", viewedRow, saved, progress, toggle, openDetails)
+                SmartShelf("Top picks", ratedRow, saved, progress, toggle, openDetails)
             }
         }
         item {
@@ -294,18 +256,6 @@ private fun HomeScreen(
                 Text("Browse by genre", Modifier.padding(horizontal = 20.dp), fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     lazyItems(feed.genres) { genre -> SuggestionChip(onClick = { browse(genre) }, label = { Text(genre) }) }
-                }
-            }
-        }
-        item {
-            Surface(onClick = { openDetails(pick) }, modifier = Modifier.padding(horizontal = 20.dp), shape = RoundedCornerShape(18.dp)) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Artwork(pick, Modifier.width(96.dp).aspectRatio(16f / 9).clip(RoundedCornerShape(10.dp)))
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text("TODAY’S PICK", color = NovaColors.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        Text(pick.title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                    Icon(Icons.Default.PlayArrow, null)
                 }
             }
         }
@@ -385,9 +335,19 @@ private fun SmartShelf(
 
 @Composable
 internal fun Artwork(film: Film, modifier: Modifier) {
+    var fallback by remember(film.bookmarkId, film.thumbnailUrl) { mutableStateOf(false) }
+    val model = if (fallback) film.thumbnailUrl else film.highResThumbnailUrl
     Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF382065), Color(0xFF164659)))), contentAlignment = Alignment.Center) {
         Icon(Icons.Default.Movie, null, tint = Color.White.copy(alpha = .4f))
-        AsyncImage(model = film.thumbnailUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        AsyncImage(
+            model = model,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            onError = {
+                if (!fallback && film.thumbnailUrl != film.highResThumbnailUrl) fallback = true
+            },
+            modifier = Modifier.matchParentSize()
+        )
     }
 }
 
@@ -513,8 +473,22 @@ internal fun FilmCard(
 @Composable
 private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -> Unit, genre: String?, onGenre: (String?) -> Unit,
                            saved: Set<String>, toggle: (Film) -> Unit, watch: (Film) -> Unit) {
-    val results = remember(feed, query, genre) {
-        collapseSeriesEpisodes(discover(feed, query, genre))
+    val options = remember(feed.genres) { listOf<String?>(null) + feed.genres }
+    val selectedPage = options.indexOf(genre).let { if (it >= 0) it else 0 }
+    val pager = rememberPagerState(initialPage = selectedPage, pageCount = { options.size })
+    val chipState = rememberLazyListState()
+    LaunchedEffect(pager, options) {
+        snapshotFlow { pager.currentPage to pager.isScrollInProgress }.collect { (page, scrolling) ->
+            if (!scrolling) {
+                val selected = options.getOrNull(page)
+                if (selected != genre) onGenre(selected)
+            }
+        }
+    }
+    LaunchedEffect(genre, options) {
+        val page = options.indexOf(genre).let { if (it >= 0) it else 0 }
+        if (pager.currentPage != page) pager.animateScrollToPage(page)
+        if (chipState.firstVisibleItemIndex != page) chipState.animateScrollToItem(page)
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(
@@ -555,40 +529,52 @@ private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -
             }
         }
         LazyRow(
-            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            state = chipState,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            item {
+            item(key = "all") {
                 GenrePill("All genres", selected = genre == null) { onGenre(null) }
             }
             lazyItems(feed.genres, key = { it }) { option ->
                 GenrePill(option, selected = genre == option) { onGenre(option) }
             }
         }
-        if (results.isEmpty()) {
-            EmptyState("No matching films", "Clear search and filters") { onQuery(""); onGenre(null) }
-        } else {
-            key(query, genre, feed.films.size) {
-                LazyVerticalStaggeredGrid(
-                    columns = StaggeredGridCells.Fixed(2),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalItemSpacing = 12.dp
-                ) {
-                    staggeredItems(results, key = { it.bookmarkId }) { film ->
-                        val episodeCount = if (film.provider == VideoProvider.CLIFF || film.provider == VideoProvider.JY987) {
-                            seriesEpisodeCount(feed, film)
-                        } else 1
-                        DiscoverCard(
-                            film,
-                            film.bookmarkId in saved,
-                            { toggle(film) },
-                            { watch(film) },
-                            episodeCount,
-                            discoverAspectRatio(film)
-                        )
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            beyondViewportPageCount = 1,
+            key = { page -> options.getOrNull(page) ?: "all" }
+        ) { page ->
+            val pageGenre = options.getOrNull(page)
+            val results = remember(feed, query, pageGenre) {
+                collapseSeriesEpisodes(discover(feed, query, pageGenre))
+            }
+            if (results.isEmpty()) {
+                EmptyState("No matching films", "Clear search and filters") { onQuery(""); onGenre(null) }
+            } else {
+                key(query, pageGenre, feed.films.size) {
+                    LazyVerticalStaggeredGrid(
+                        columns = StaggeredGridCells.Fixed(2),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalItemSpacing = 12.dp
+                    ) {
+                        staggeredItems(results, key = { it.bookmarkId }) { film ->
+                            val episodeCount = if (film.provider == VideoProvider.CLIFF || film.provider == VideoProvider.JY987) {
+                                seriesEpisodeCount(feed, film)
+                            } else 1
+                            DiscoverCard(
+                                film,
+                                film.bookmarkId in saved,
+                                { toggle(film) },
+                                { watch(film) },
+                                episodeCount,
+                                discoverAspectRatio(film)
+                            )
+                        }
                     }
                 }
             }
@@ -636,12 +622,11 @@ private fun DiscoverCard(
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(
                 listOf(Color.Black.copy(alpha = 0.18f), Color.Transparent, Color.Black.copy(alpha = 0.18f))
             )))
-            ProviderBadge(film.provider, Modifier.align(Alignment.TopStart).padding(7.dp))
-            BookmarkButton(film, saved, toggle, Modifier.align(Alignment.TopEnd).padding(3.dp))
+            BookmarkButton(film, saved, toggle, Modifier.align(Alignment.BottomEnd).padding(5.dp))
             if (episodic) {
                 Text(
                     if (episodeCount > 1) "$episodeCount EP" else "1 EP",
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(7.dp)
+                    modifier = Modifier.align(Alignment.TopStart).padding(7.dp)
                         .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                     color = Color.White,
@@ -677,36 +662,47 @@ private fun RecommendScreen(
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             Artwork(film, Modifier.matchParentSize())
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent, Color.Black.copy(alpha = 0.9f))
+                listOf(
+                    Color.Black.copy(alpha = 0.42f),
+                    Color.Transparent,
+                    Color.Black.copy(alpha = 0.38f),
+                    Color.Black.copy(alpha = 0.96f)
+                )
             )))
-            Row(Modifier.align(Alignment.TopStart).padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("FOR YOU", color = NovaColors.secondary, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.5.sp)
-                ProviderBadge(film.provider)
+            Row(Modifier.align(Alignment.TopStart).padding(18.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("FOR YOU", color = Color.White.copy(alpha = 0.82f), fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.8.sp)
                 if (film.hasPlayableKhmer) KhmerBadge()
             }
             BookmarkButton(film, film.bookmarkId in saved, { toggle(film) },
                 Modifier.align(Alignment.TopEnd).padding(12.dp))
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(film.title, fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                Text(film.channel, color = NovaColors.onSurfaceVariant, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 22.dp, end = 22.dp, bottom = 30.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (film.genre.isNotBlank()) {
-                    Text(film.genre, color = NovaColors.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(film.genre.uppercase(), color = NovaColors.secondary, fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(Modifier.height(4.dp))
+                Text(film.title, fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Black,
+                    maxLines = 4, overflow = TextOverflow.Ellipsis)
+                Text(film.channel, color = Color.White.copy(alpha = 0.78f), fontSize = 14.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(onClick = { play(film) },
+                        modifier = Modifier.height(46.dp),
+                        shape = RoundedCornerShape(24.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = NovaColors.background)) {
                         Icon(Icons.Default.PlayArrow, null); Text("Play", fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(onClick = { openDetails(film) },
+                        modifier = Modifier.height(46.dp),
+                        shape = RoundedCornerShape(24.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) {
                         Text("Details", fontWeight = FontWeight.Bold)
                     }
                 }
                 if (page == 0) {
-                    Text("Swipe up for the next recommendation", color = NovaColors.onSurfaceVariant, fontSize = 11.sp)
+                    Text("Swipe up for the next recommendation", color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp)
                 }
             }
         }

@@ -31,14 +31,8 @@ internal class CatalogRepository(private val context: Context) {
         return parsed
     }
 
-    // True when there is no cache or the last successful fetch is older than the TTL.
-    internal fun isStale(): Boolean {
-        if (memo == null && !cacheFile.exists() && legacyPrefs.getString(KEY_LEGACY_CACHE, null) == null) {
-            return true
-        }
-        val fetchedAt = metaPrefs.getLong(KEY_FETCHED_AT, 0L)
-        return fetchedAt == 0L || System.currentTimeMillis() - fetchedAt > FETCH_TTL_MS
-    }
+    // The feed is revalidated on every app launch so metadata and image URLs stay in sync.
+    internal fun isStale(): Boolean = true
 
     internal suspend fun refresh(): Result<CatalogFeed> = withContext(Dispatchers.IO) {
         runCatching {
@@ -122,6 +116,5 @@ internal class CatalogRepository(private val context: Context) {
         const val KEY_ETAG = "etag"
         const val KEY_LAST_MODIFIED = "last_modified"
         const val KEY_FETCHED_AT = "fetched_at"
-        const val FETCH_TTL_MS = 24L * 60 * 60 * 1000
     }
 }

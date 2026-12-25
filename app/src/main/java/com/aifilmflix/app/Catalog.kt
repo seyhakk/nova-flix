@@ -38,6 +38,15 @@ internal data class Film(
     val khmer: KhmerDub? = null
 ) {
     val bookmarkId = "${provider.name}:$videoId"
+    val highResThumbnailUrl: String?
+        get() = if (provider == VideoProvider.YOUTUBE) {
+            when {
+                thumbnailUrl == null -> "https://i.ytimg.com/vi/$videoId/maxresdefault.jpg"
+                "hqdefault" in thumbnailUrl -> thumbnailUrl.replace("hqdefault", "maxresdefault")
+                "sddefault" in thumbnailUrl -> thumbnailUrl.replace("sddefault", "maxresdefault")
+                else -> thumbnailUrl
+            }
+        } else thumbnailUrl
     val genre = genres.joinToString(" · ")
     val sourceUrl = sourceUrlOverride ?: when (provider) {
         VideoProvider.YOUTUBE -> "https://www.youtube.com/watch?v=$videoId"
