@@ -71,8 +71,8 @@ def parse_subtitles(raw: str) -> list[Cue]:
             lines = lines[1:]
             if not lines:
                 continue
-        # Optional numeric cue identifier.
-        if lines[0].isdigit() and len(lines) > 1:
+        # Optional cue identifier (numeric SRT or named WebVTT).
+        if len(lines) > 1 and "-->" not in lines[0]:
             lines = lines[1:]
         if not lines:
             continue

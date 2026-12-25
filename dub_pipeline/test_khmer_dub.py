@@ -26,6 +26,7 @@ NOTE sample
 00:01.000 --> 00:04.000
 The world has frozen.
 
+cue-2
 00:05.500 --> 00:09.000
 I have one hour to build a shelter.
 """
