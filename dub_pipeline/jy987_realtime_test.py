@@ -391,6 +391,15 @@ async def run_tts(
             print(f"TTS non-JSON: {raw[:200]}", file=sys.stderr, flush=True)
             return None
         events.append(event)
+        result = event.get("result") if isinstance(event.get("result"), dict) else {}
+        chunk = result.get("audioChunk") or result.get("audio_chunk")
+        if isinstance(chunk, dict):
+            audio_bytes = len(_extract_audio_chunk_bytes(event))
+            keys = ",".join(sorted(chunk.keys()))
+            print(f"TTS audio chunk keys=[{keys}] decoded={audio_bytes} bytes", flush=True)
+        else:
+            preview = json.dumps(event, ensure_ascii=False)
+            print(f"TTS event: {preview[:500]}", flush=True)
         if event.get("error") or event.get("message_type") == "error":
             print(f"TTS error: {json.dumps(event, ensure_ascii=False)[:800]}", file=sys.stderr, flush=True)
         return event
@@ -435,7 +444,7 @@ async def run_tts(
             await socket.send(json.dumps({"sendText": {"text": text}}, ensure_ascii=False))
             await socket.send(json.dumps({"flushContext": {}}))
             audio = bytearray()
-            flush_deadline = time.monotonic() + 120
+            flush_deadline = time.monotonic() + 30
             completed = False
             while time.monotonic() < flush_deadline and not completed:
                 event = await recv_event(socket, timeout=max(1, flush_deadline - time.monotonic()))
