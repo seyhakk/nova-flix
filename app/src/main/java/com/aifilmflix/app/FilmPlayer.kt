@@ -69,7 +69,7 @@ internal fun FilmPlayerScreen(
     startPositionMs: Long = 0L,
     onProgress: (Long, Long) -> Unit = { _, _ -> }
 ) {
-    val supportsDub = film.khmer != null
+    val supportsDub = film.khmer != null && film.provider != VideoProvider.CLIFF
     var useKhmer by remember(film.bookmarkId) { mutableStateOf(supportsDub) }
     var audioNotice by remember(film.bookmarkId) { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -213,10 +213,10 @@ private fun OfficialPlayer(
     onProgress: (Long, Long) -> Unit,
     onKhmerFailed: (String) -> Unit
 ) {
-    val supportsDub = film.khmer != null
+    val supportsDub = film.khmer != null && film.provider != VideoProvider.CLIFF
     if (film.provider == VideoProvider.JY987) {
         Jy987Player(film)
-    } else if (film.provider == VideoProvider.CLIFF && !supportsDub) {
+    } else if (film.provider == VideoProvider.CLIFF) {
         CliffPlayer(film)
     } else if (supportsDub) {
         DubbedPlayer(film, useKhmer, startPositionMs, onProgress, onKhmerFailed)
