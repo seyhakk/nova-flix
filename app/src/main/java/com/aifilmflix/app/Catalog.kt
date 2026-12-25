@@ -189,6 +189,102 @@ internal fun discover(catalog: CatalogFeed, query: String, genre: String?): List
     }
 }
 
+private val CLIFF_EPISODE_MARKER = Regex("\\s+[—–-]\\s+EP\\.?\\s*\\d+", RegexOption.IGNORE_CASE)
+private val EPISODE_NUMBER = Regex("\\bEP\\.?\\s*(\\d+)", RegexOption.IGNORE_CASE)
+
+internal val Film.seriesTitle: String
+    get() {
+        if (provider != VideoProvider.CLIFF) return title
+        val match = CLIFF_EPISODE_MARKER.find(title) ?: return title
+        return title.substring(0, match.range.first).trim().ifBlank { title }
+    }
+
+internal val Film.seriesKey: String
+    get() = if (provider == VideoProvider.CLIFF) {
+        canonicalUrl?.substringBefore('?')?.trimEnd('/')?.takeIf { it.isNotBlank() }
+            ?: "cliff:${seriesTitle.lowercase()}"
+    } else bookmarkId
+
+internal val Film.episodeNumber: Int?
+    get() = if (provider == VideoProvider.CLIFF) {
+        EPISODE_NUMBER.find(title)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    } else null
+
+internal val Film.episodeLabel: String?
+    get() = episodeNumber?.let { "EP.%02d".format(it) }
+
+internal val Film.episodeDisplayTitle: String
+    get() {
+        if (provider != VideoProvider.CLIFF) return title
+        val series = seriesTitle
+        if (!title.startsWith(series)) return title
+        return title.removePrefix(series).trimStart(' ', '—', '–', '-').trim().ifBlank { title }
+    }
+
+internal fun cliffEpisodes(catalog: CatalogFeed, film: Film): List<Film> {
+    if (film.provider != VideoProvider.CLIFF) return listOf(film)
+    val key = film.seriesKey
+    return catalog.films
+        .filter { it.provider == VideoProvider.CLIFF && it.seriesKey == key }
+        .sortedWith(compareBy<Film> { it.episodeNumber ?: Int.MAX_VALUE }.thenBy { it.title })
+}
+
+internal fun cliffSeriesPicks(catalog: CatalogFeed, limit: Int = 20): List<Film> {
+    return catalog.films
+        .filter { it.provider == VideoProvider.CLIFF }
+        .groupBy { it.seriesKey }
+        .values
+        .mapNotNull { episodes ->
+            episodes.sortedWith(compareBy<Film> { it.episodeNumber ?: Int.MAX_VALUE }.thenBy { it.title }).firstOrNull()
+        }
+        .sortedWith(compareByDescending<Film> { it.score ?: 0.0 }.thenByDescending { it.views ?: 0L }.thenBy { it.seriesTitle })
+        .take(limit)
+}
+
+internal fun filmsWithKhmer(catalog: CatalogFeed, limit: Int = 20): List<Film> =
+    catalog.films.filter { it.khmer != null }.take(limit)
+
+internal fun topRated(catalog: CatalogFeed, limit: Int = 20): List<Film> = catalog.films
+    .filter { (it.score ?: 0.0) > 0.0 }
+    .sortedWith(
+        compareByDescending<Film> { it.score ?: 0.0 }
+            .thenByDescending { it.views ?: 0L }
+            .thenBy { it.title }
+    )
+    .take(limit)
+
+internal fun mostViewed(catalog: CatalogFeed, limit: Int = 20): List<Film> = catalog.films
+    .filter { (it.views ?: 0L) > 0L }
+    .sortedWith(
+        compareByDescending<Film> { it.views ?: 0L }
+            .thenByDescending { it.score ?: 0.0 }
+            .thenBy { it.title }
+    )
+    .take(limit)
+
+internal fun similarFilms(catalog: CatalogFeed, film: Film, limit: Int = 12): List<Film> {
+    val genres = film.genres.map { it.lowercase() }.toSet()
+    if (genres.isEmpty()) return emptyList()
+    return catalog.films
+        .asSequence()
+        .filter { it.bookmarkId != film.bookmarkId }
+        .filter { it.provider != VideoProvider.CLIFF || it.seriesKey != film.seriesKey }
+        .map { candidate ->
+            val shared = candidate.genres.count { it.lowercase() in genres }
+            candidate to shared
+        }
+        .filter { (_, shared) -> shared > 0 }
+        .sortedWith(
+            compareByDescending<Pair<Film, Int>> { it.second }
+                .thenByDescending { it.first.score ?: 0.0 }
+                .thenByDescending { it.first.views ?: 0L }
+                .thenBy { it.first.title }
+        )
+        .map { it.first }
+        .take(limit)
+        .toList()
+}
+
 internal fun dailyPick(catalog: CatalogFeed, date: LocalDate): Film {
     val pool = catalog.films.ifEmpty { seedCatalog.films }
     return pool[Math.floorMod(date.toEpochDay(), pool.size.toLong()).toInt()]

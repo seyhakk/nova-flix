@@ -1,0 +1,88 @@
+package com.aifilmflix.app
+
+import org.json.JSONObject
+import java.util.Locale
+
+internal data class PlaybackProgress(
+    val timeMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long
+) {
+    val fraction: Float
+        get() = if (durationMs <= 0L) 0f else (timeMs.toDouble() / durationMs).toFloat().coerceIn(0f, 1f)
+}
+
+private const val MIN_POSITION_MS = 3_000L
+private const val MIN_REMAINING_MS = 10_000L
+
+internal fun recordPlaybackProgress(
+    progress: Map<String, PlaybackProgress>,
+    bookmarkId: String,
+    timeMs: Long,
+    durationMs: Long,
+    now: Long = System.currentTimeMillis()
+): Map<String, PlaybackProgress> {
+    if (durationMs <= 0L || timeMs < MIN_POSITION_MS) return progress
+    val remaining = durationMs - timeMs
+    val completed = timeMs >= durationMs * 95L / 100L || remaining < MIN_REMAINING_MS
+    if (completed) return progress - bookmarkId
+    return progress + (bookmarkId to PlaybackProgress(timeMs, durationMs, now))
+}
+
+internal fun continueWatching(
+    catalog: CatalogFeed,
+    progress: Map<String, PlaybackProgress>,
+    limit: Int = 12
+): List<Film> = catalog.films
+    .mapNotNull { film -> progress[film.bookmarkId]?.let { film to it } }
+    .sortedByDescending { it.second.updatedAt }
+    .take(limit)
+    .map { it.first }
+
+internal fun encodePlaybackProgress(progress: Map<String, PlaybackProgress>): String {
+    val root = JSONObject()
+    progress.forEach { (id, value) ->
+        root.put(id, JSONObject().apply {
+            put("timeMs", value.timeMs)
+            put("durationMs", value.durationMs)
+            put("updatedAt", value.updatedAt)
+        })
+    }
+    return root.toString()
+}
+
+internal fun decodePlaybackProgress(raw: String?): Map<String, PlaybackProgress> {
+    if (raw.isNullOrBlank()) return emptyMap()
+    return runCatching {
+        val root = JSONObject(raw)
+        buildMap {
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                val item = root.optJSONObject(id) ?: continue
+                val timeMs = item.optLong("timeMs", 0L)
+                val durationMs = item.optLong("durationMs", 0L)
+                val updatedAt = item.optLong("updatedAt", 0L)
+                if (timeMs > 0L && durationMs > timeMs) {
+                    put(id, PlaybackProgress(timeMs, durationMs, updatedAt))
+                }
+            }
+        }
+    }.getOrDefault(emptyMap())
+}
+
+internal fun formatDuration(ms: Long): String {
+    val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0L) "%d:%02d:%02d".format(hours, minutes, seconds)
+    else "%d:%02d".format(minutes, seconds)
+}
+
+internal fun formatCount(value: Long): String = when {
+    value >= 1_000_000_000L -> String.format(Locale.US, "%.1fB", value / 1_000_000_000.0)
+    value >= 1_000_000L -> String.format(Locale.US, "%.1fM", value / 1_000_000.0)
+    value >= 1_000L -> String.format(Locale.US, "%.1fK", value / 1_000.0)
+    else -> value.toString()
+}

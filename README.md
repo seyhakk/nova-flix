@@ -4,10 +4,11 @@ Native Kotlin/Jetpack Compose film discovery app, Android 8.0 (API 26) and later
 
 ## Preview scope
 
-- Home: featured film, landscape film cards, genre shortcuts and a rotating pick based on the local calendar day.
-- Discover: search by title, channel or genre and combine with a genre filter. Saved and Discover use adaptive grids.
+- Home: featured film with Play/Details actions, smart shelves (Continue watching, Khmer dubbed, CLIFF series, Top rated, Most watched), genre shortcuts and a rotating daily pick.
+- Detail: backdrop hero, provider and Khmer badges, title/channel/score/views, synopsis, local playback progress, Watch/Save actions, CLIFF episode list, external provider link and “More like this”.
+- Discover: search by title, channel or genre and combine with a genre filter. Saved and Discover use adaptive grids. Cards show provider and Khmer-dub badges.
 - Saved: local SharedPreferences bookmarks keyed by provider and video ID, including migration of the old title-based entries. No video download or offline playback.
-- Player: provider controls, WebView fullscreen callbacks, page-load retry, share and external provider link. The app supplies its Android application ID as the HTTPS Referer for direct embeds. See [YouTube embedded player identification](https://developers.google.com/youtube/terms/required-minimum-functionality).
+- Player: provider controls, WebView fullscreen callbacks, page-load retry, share and external provider link. Khmer-dub playback stores local resume progress and seeks the provider player. The app supplies its Android application ID as the HTTPS Referer for direct embeds. See [YouTube embedded player identification](https://developers.google.com/youtube/terms/required-minimum-functionality).
 
 ## Scraped catalog pipeline
 

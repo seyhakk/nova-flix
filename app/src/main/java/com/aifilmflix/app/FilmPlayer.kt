@@ -40,6 +40,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
+import java.util.Locale
 import kotlin.math.abs
 
 internal fun openLink(context: Context, url: String) {
@@ -54,7 +55,7 @@ private fun launch(context: Context, intent: Intent) {
     }
 }
 
-private fun share(context: Context, film: Film) {
+internal fun shareFilm(context: Context, film: Film) {
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_SUBJECT, film.title)
@@ -64,7 +65,14 @@ private fun share(context: Context, film: Film) {
 }
 
 @Composable
-internal fun FilmPlayerScreen(film: Film, saved: Boolean, onBack: () -> Unit, onToggleSave: () -> Unit) {
+internal fun FilmPlayerScreen(
+    film: Film,
+    saved: Boolean,
+    onBack: () -> Unit,
+    onToggleSave: () -> Unit,
+    startPositionMs: Long = 0L,
+    onProgress: (Long, Long) -> Unit = { _, _ -> }
+) {
     val context = LocalContext.current
     val supportsDub = film.khmer != null
     var useKhmer by remember(film.bookmarkId) { mutableStateOf(supportsDub) }
@@ -75,13 +83,19 @@ internal fun FilmPlayerScreen(film: Film, saved: Boolean, onBack: () -> Unit, on
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 Text("Now playing", Modifier.weight(1f), fontWeight = FontWeight.Bold)
                 BookmarkButton(film, saved, onToggleSave)
-                IconButton(onClick = { share(context, film) }) { Icon(Icons.Default.Share, "Share") }
+                IconButton(onClick = { shareFilm(context, film) }) { Icon(Icons.Default.Share, "Share") }
             }
             key(film.bookmarkId) {
-                OfficialPlayer(film, useKhmer, onKhmerFailed = {
-                    useKhmer = false
-                    audioNotice = "Khmer audio unavailable; original audio restored."
-                })
+                OfficialPlayer(
+                    film = film,
+                    useKhmer = useKhmer,
+                    startPositionMs = startPositionMs,
+                    onProgress = onProgress,
+                    onKhmerFailed = {
+                        useKhmer = false
+                        audioNotice = "Khmer audio unavailable; original audio restored."
+                    }
+                )
             }
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (supportsDub) {
@@ -209,10 +223,16 @@ private fun playerWrapperUrl(film: Film): String {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun OfficialPlayer(film: Film, useKhmer: Boolean, onKhmerFailed: (String) -> Unit) {
+private fun OfficialPlayer(
+    film: Film,
+    useKhmer: Boolean,
+    startPositionMs: Long,
+    onProgress: (Long, Long) -> Unit,
+    onKhmerFailed: (String) -> Unit
+) {
     val supportsDub = film.khmer != null
     if (supportsDub) {
-        DubbedPlayer(film, useKhmer, onKhmerFailed)
+        DubbedPlayer(film, useKhmer, startPositionMs, onProgress, onKhmerFailed)
     } else {
         DirectPlayer(film)
     }
@@ -302,7 +322,13 @@ private fun DirectPlayer(film: Film) {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun DubbedPlayer(film: Film, useKhmer: Boolean, onKhmerFailed: (String) -> Unit) {
+private fun DubbedPlayer(
+    film: Film,
+    useKhmer: Boolean,
+    startPositionMs: Long,
+    onProgress: (Long, Long) -> Unit,
+    onKhmerFailed: (String) -> Unit
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val chrome = remember { FullscreenClient() }
@@ -310,9 +336,13 @@ private fun DubbedPlayer(film: Film, useKhmer: Boolean, onKhmerFailed: (String) 
     var attempt by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
     var pageLoaded by remember { mutableStateOf(false) }
+    var resumed by remember(film.bookmarkId, attempt) { mutableStateOf(false) }
+    var lastReportedTime by remember(film.bookmarkId, attempt) { mutableLongStateOf(-1L) }
+    var lastReportedPlaying by remember(film.bookmarkId, attempt) { mutableStateOf<Boolean?>(null) }
     val webViewState = remember { mutableStateOf<WebView?>(null) }
     val statusState = remember { mutableStateOf(PlayerSnapshot()) }
     val snapshot = statusState.value
+    val currentOnProgress by rememberUpdatedState(onProgress)
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val bridge = remember(statusState) {
         PlayerBridge(mainHandler) { payload ->
@@ -352,6 +382,32 @@ private fun DubbedPlayer(film: Film, useKhmer: Boolean, onKhmerFailed: (String) 
                 "window.setKhmerMode(${if (useKhmer) "true" else "false"});",
                 null
             )
+        }
+    }
+
+    LaunchedEffect(pageLoaded, snapshot.ready) {
+        if (!pageLoaded || !snapshot.ready || resumed || startPositionMs < 3_000L) return@LaunchedEffect
+        val seconds = String.format(Locale.US, "%.3f", startPositionMs / 1000.0)
+        val script = if (isCliff) {
+            "(function(){var v=document.querySelector('.cliff-player video')||document.querySelector('video');" +
+                "if(v){v.currentTime=$seconds;}})();"
+        } else {
+            "window.seekTo($seconds);"
+        }
+        webViewState.value?.evaluateJavascript(script, null)
+        resumed = true
+    }
+
+    LaunchedEffect(snapshot.ready, snapshot.playing, snapshot.timeMs, snapshot.durationMs) {
+        if (!snapshot.ready || snapshot.durationMs <= 0L || snapshot.timeMs <= 0L) return@LaunchedEffect
+        val delta = abs(snapshot.timeMs - lastReportedTime)
+        val wasPlaying = lastReportedPlaying
+        val shouldReport = lastReportedTime < 0L || delta >= 5_000L ||
+            (wasPlaying != null && wasPlaying != snapshot.playing)
+        if (shouldReport) {
+            lastReportedTime = snapshot.timeMs
+            lastReportedPlaying = snapshot.playing
+            currentOnProgress(snapshot.timeMs, snapshot.durationMs)
         }
     }
 

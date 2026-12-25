@@ -70,6 +70,17 @@
     applyKhmerMode();
   };
 
+  window.seekTo = function (seconds) {
+    var target = safeNumber(seconds);
+    try {
+      if (provider === 'youtube' && player && player.seekTo) {
+        player.seekTo(target, true);
+      } else if (provider === 'vimeo' && vimeoPlayer) {
+        vimeoPlayer.setCurrentTime(target).catch(function () {});
+      }
+    } catch (e) { /* player not ready yet */ }
+  };
+
   function bootYouTube() {
     var host = document.getElementById('player-host');
     var mount = document.createElement('div');

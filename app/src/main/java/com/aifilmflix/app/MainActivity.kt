@@ -46,7 +46,7 @@ import coil.compose.AsyncImage
 import java.time.LocalDate
 import kotlinx.coroutines.withContext
 
-private val NovaColors = darkColorScheme(
+internal val NovaColors = darkColorScheme(
     background = Color(0xFF0D0B14), surface = Color(0xFF17131F),
     primary = Color(0xFFC1A5FF), onPrimary = Color(0xFF280C52), secondary = Color(0xFFF784BD),
     onBackground = Color.White, onSurface = Color.White, onSurfaceVariant = Color(0xFFBCB5C9)
@@ -103,17 +103,31 @@ private fun NovaFlixApp() {
     }
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var playingId by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var genre by rememberSaveable { mutableStateOf<String?>(null) }
+    var progress by remember { mutableStateOf(decodePlaybackProgress(prefs.getString("playback_progress", null))) }
     val screens = rememberSaveableStateHolder()
     val selected = feed.films.find { it.bookmarkId == selectedId }
         ?: seedCatalog.films.find { it.bookmarkId == selectedId }
+    val playing = feed.films.find { it.bookmarkId == playingId }
+        ?: seedCatalog.films.find { it.bookmarkId == playingId }
 
     fun toggle(film: Film) {
         saved = toggleBookmark(saved, film)
         prefs.edit().putStringSet("watchlist", saved).apply()
     }
-    fun watch(film: Film) { selectedId = film.bookmarkId }
+    fun openDetails(film: Film) { selectedId = film.bookmarkId }
+    fun play(film: Film) {
+        selectedId = film.bookmarkId
+        playingId = film.bookmarkId
+    }
+    fun saveProgress(film: Film, timeMs: Long, durationMs: Long) {
+        val updated = recordPlaybackProgress(progress, film.bookmarkId, timeMs, durationMs)
+        if (updated == progress) return
+        progress = updated
+        prefs.edit().putString("playback_progress", encodePlaybackProgress(updated)).apply()
+    }
     fun browse(filter: String?) {
         query = ""
         genre = filter
@@ -122,18 +136,44 @@ private fun NovaFlixApp() {
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        if (selected != null) {
+        if (playing != null) {
+            BackHandler { playingId = null }
+            FilmPlayerScreen(
+                film = playing,
+                saved = playing.bookmarkId in saved,
+                onBack = { playingId = null },
+                onToggleSave = { toggle(playing) },
+                startPositionMs = progress[playing.bookmarkId]?.timeMs ?: 0L,
+                onProgress = { timeMs, durationMs -> saveProgress(playing, timeMs, durationMs) }
+            )
+        } else if (selected != null) {
             BackHandler { selectedId = null }
-            FilmPlayerScreen(selected, selected.bookmarkId in saved, { selectedId = null }, { toggle(selected) })
+            key(selected.bookmarkId) {
+                FilmDetailScreen(
+                    film = selected,
+                    catalog = feed,
+                    saved = selected.bookmarkId in saved,
+                    progress = progress[selected.bookmarkId],
+                    onBack = { selectedId = null },
+                    onPlay = { play(selected) },
+                    onPlayFilm = ::play,
+                    onToggleSave = { toggle(selected) },
+                    onSelectFilm = ::openDetails,
+                    onBrowseGenre = {
+                        selectedId = null
+                        browse(it)
+                    }
+                )
+            }
         } else {
             BackHandler(enabled = tab != Tab.Home) { tab = Tab.Home }
             Scaffold(bottomBar = { AppNavigation(tab) { tab = it } }) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                     screens.SaveableStateProvider(tab.name) {
                         when (tab) {
-                            Tab.Home -> HomeScreen(feed, saved, ::toggle, ::watch, ::browse)
-                            Tab.Discover -> DiscoverScreen(feed, query, { query = it }, genre, { genre = it }, saved, ::toggle, ::watch)
-                            Tab.Saved -> SavedScreen(feed, saved, ::toggle, ::watch) { browse(null) }
+                            Tab.Home -> HomeScreen(feed, saved, progress, ::toggle, ::openDetails, ::play, ::browse)
+                            Tab.Discover -> DiscoverScreen(feed, query, { query = it }, genre, { genre = it }, saved, ::toggle, ::openDetails)
+                            Tab.Saved -> SavedScreen(feed, saved, ::toggle, ::openDetails) { browse(null) }
                             Tab.Profile -> ProfileScreen(
                                 feed, refreshing, refreshError, ::refreshCatalog,
                                 { openLink(context, "https://aifilmflix.com/") }
@@ -165,7 +205,15 @@ private fun AppNavigation(tab: Tab, onSelect: (Tab) -> Unit) {
 }
 
 @Composable
-private fun HomeScreen(feed: CatalogFeed, saved: Set<String>, toggle: (Film) -> Unit, watch: (Film) -> Unit, browse: (String?) -> Unit) {
+private fun HomeScreen(
+    feed: CatalogFeed,
+    saved: Set<String>,
+    progress: Map<String, PlaybackProgress>,
+    toggle: (Film) -> Unit,
+    openDetails: (Film) -> Unit,
+    play: (Film) -> Unit,
+    browse: (String?) -> Unit
+) {
     var date by remember { mutableStateOf(LocalDate.now()) }
     LifecycleResumeEffect(Unit) {
         date = LocalDate.now()
@@ -173,6 +221,11 @@ private fun HomeScreen(feed: CatalogFeed, saved: Set<String>, toggle: (Film) -> 
     }
     val featured = feed.featured
     val pick = dailyPick(feed, date)
+    val continueRow = continueWatching(feed, progress)
+    val khmerRow = filmsWithKhmer(feed)
+    val cliffRow = cliffSeriesPicks(feed)
+    val ratedRow = topRated(feed)
+    val viewedRow = mostViewed(feed)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
@@ -188,19 +241,74 @@ private fun HomeScreen(feed: CatalogFeed, saved: Set<String>, toggle: (Film) -> 
             }
         }
         if (featured != null) {
-            item { FeaturedCard(featured, featured.bookmarkId in saved, { toggle(featured) }, { watch(featured) }) }
-        }
-        item {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Movie shelf", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                TextButton(onClick = { browse(null) }) { Text("See all") }
+            item {
+                FeaturedCard(
+                    film = featured,
+                    saved = featured.bookmarkId in saved,
+                    toggle = { toggle(featured) },
+                    onPlay = { play(featured) },
+                    onDetails = { openDetails(featured) }
+                )
             }
         }
-        item {
-            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                lazyItems(feed.films.drop(1), key = { it.bookmarkId }) { film ->
-                    FilmCard(film, film.bookmarkId in saved, { toggle(film) }, { watch(film) }, Modifier.width(216.dp))
-                }
+        if (continueRow.isNotEmpty()) {
+            item {
+                SmartShelf(
+                    title = "Continue watching",
+                    films = continueRow,
+                    saved = saved,
+                    progress = progress,
+                    toggle = toggle,
+                    openDetails = openDetails
+                )
+            }
+        }
+        if (khmerRow.isNotEmpty()) {
+            item {
+                SmartShelf(
+                    title = "Khmer dubbed",
+                    films = khmerRow,
+                    saved = saved,
+                    progress = progress,
+                    toggle = toggle,
+                    openDetails = openDetails
+                )
+            }
+        }
+        if (cliffRow.isNotEmpty()) {
+            item {
+                SmartShelf(
+                    title = "CLIFF series",
+                    films = cliffRow,
+                    saved = saved,
+                    progress = progress,
+                    toggle = toggle,
+                    openDetails = openDetails
+                )
+            }
+        }
+        if (ratedRow.isNotEmpty()) {
+            item {
+                SmartShelf(
+                    title = "Top rated",
+                    films = ratedRow,
+                    saved = saved,
+                    progress = progress,
+                    toggle = toggle,
+                    openDetails = openDetails
+                )
+            }
+        }
+        if (viewedRow.isNotEmpty()) {
+            item {
+                SmartShelf(
+                    title = "Most watched",
+                    films = viewedRow,
+                    saved = saved,
+                    progress = progress,
+                    toggle = toggle,
+                    openDetails = openDetails
+                )
             }
         }
         item {
@@ -210,7 +318,7 @@ private fun HomeScreen(feed: CatalogFeed, saved: Set<String>, toggle: (Film) -> 
             }
         }
         item {
-            Surface(onClick = { watch(pick) }, modifier = Modifier.padding(horizontal = 20.dp), shape = RoundedCornerShape(18.dp)) {
+            Surface(onClick = { openDetails(pick) }, modifier = Modifier.padding(horizontal = 20.dp), shape = RoundedCornerShape(18.dp)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Artwork(pick, Modifier.width(96.dp).aspectRatio(16f / 9).clip(RoundedCornerShape(10.dp)))
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -225,7 +333,36 @@ private fun HomeScreen(feed: CatalogFeed, saved: Set<String>, toggle: (Film) -> 
 }
 
 @Composable
-private fun Artwork(film: Film, modifier: Modifier) {
+private fun SmartShelf(
+    title: String,
+    films: List<Film>,
+    saved: Set<String>,
+    progress: Map<String, PlaybackProgress>,
+    toggle: (Film) -> Unit,
+    openDetails: (Film) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(films.size.toString(), color = NovaColors.onSurfaceVariant, fontSize = 12.sp)
+        }
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            lazyItems(films, key = { it.bookmarkId }) { film ->
+                FilmCard(
+                    film = film,
+                    saved = film.bookmarkId in saved,
+                    toggle = { toggle(film) },
+                    watch = { openDetails(film) },
+                    modifier = Modifier.width(216.dp),
+                    progress = progress[film.bookmarkId]
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Artwork(film: Film, modifier: Modifier) {
     Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF382065), Color(0xFF164659)))), contentAlignment = Alignment.Center) {
         Icon(Icons.Default.Movie, null, tint = Color.White.copy(alpha = .4f))
         AsyncImage(model = film.thumbnailUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
@@ -233,23 +370,60 @@ private fun Artwork(film: Film, modifier: Modifier) {
 }
 
 @Composable
-private fun FeaturedCard(film: Film, saved: Boolean, toggle: () -> Unit, watch: () -> Unit) {
+private fun FeaturedCard(film: Film, saved: Boolean, toggle: () -> Unit, onPlay: () -> Unit, onDetails: () -> Unit) {
     Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 260.dp).clip(RoundedCornerShape(22.dp))) {
         Artwork(film, Modifier.matchParentSize())
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF3060410)))))
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(18.dp)) {
-            Text("FEATURED", color = NovaColors.secondary, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.5.sp)
-            Text(film.title, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
-            Text("${film.genre}  ·  ${film.channel}", fontSize = 13.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("FEATURED", color = NovaColors.secondary, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.5.sp)
+                ProviderBadge(film.provider)
+                if (film.khmer != null) KhmerBadge()
+            }
+            Text(film.title, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text("${film.genre}  ·  ${film.channel}", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = watch, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = NovaColors.background)) {
-                    Icon(Icons.Default.PlayArrow, null); Text("Watch now", fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onPlay, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = NovaColors.background)) {
+                    Icon(Icons.Default.PlayArrow, null); Text("Play", fontWeight = FontWeight.Bold)
                 }
+                OutlinedButton(onClick = onDetails, colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) {
+                    Text("Details", fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.weight(1f))
                 BookmarkButton(film, saved, toggle)
             }
         }
     }
+}
+
+@Composable
+internal fun ProviderBadge(provider: VideoProvider, modifier: Modifier = Modifier) {
+    val color = when (provider) {
+        VideoProvider.YOUTUBE -> Color(0xFFE53935)
+        VideoProvider.VIMEO -> Color(0xFF1E88E5)
+        VideoProvider.CLIFF -> Color(0xFF8E5BFF)
+    }
+    Text(
+        provider.name,
+        modifier = modifier.background(color.copy(alpha = 0.92f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 2.dp),
+        color = Color.White,
+        fontSize = 9.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.4.sp
+    )
+}
+
+@Composable
+internal fun KhmerBadge(modifier: Modifier = Modifier) {
+    Text(
+        "KH DUB",
+        modifier = modifier.background(Color(0xFF1B5E20).copy(alpha = 0.92f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 2.dp),
+        color = Color(0xFFB9F6CA),
+        fontSize = 9.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.4.sp
+    )
 }
 
 @Composable
@@ -262,14 +436,45 @@ internal fun BookmarkButton(film: Film, saved: Boolean, toggle: () -> Unit, modi
 }
 
 @Composable
-private fun FilmCard(film: Film, saved: Boolean, toggle: () -> Unit, watch: () -> Unit, modifier: Modifier) {
+internal fun FilmCard(
+    film: Film,
+    saved: Boolean,
+    toggle: () -> Unit,
+    watch: () -> Unit,
+    modifier: Modifier,
+    progress: PlaybackProgress? = null,
+    showBookmark: Boolean = true
+) {
     Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = watch)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(RoundedCornerShape(12.dp))) {
             Artwork(film, Modifier.matchParentSize())
-            BookmarkButton(film, saved, toggle, Modifier.align(Alignment.TopEnd).padding(4.dp))
+            ProviderBadge(film.provider, Modifier.align(Alignment.TopStart).padding(6.dp))
+            if (showBookmark) {
+                BookmarkButton(film, saved, toggle, Modifier.align(Alignment.TopEnd).padding(4.dp))
+            }
+            if (film.khmer != null) {
+                KhmerBadge(Modifier.align(Alignment.BottomStart).padding(6.dp))
+            }
+            progress?.let {
+                LinearProgressIndicator(
+                    progress = { it.fraction },
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
+                    color = NovaColors.secondary,
+                    trackColor = Color.Black.copy(alpha = 0.55f)
+                )
+            }
         }
         Text(film.title, Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(film.genre, color = NovaColors.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (progress != null) {
+            Text(
+                "${formatDuration(progress.timeMs)} / ${formatDuration(progress.durationMs)}",
+                color = NovaColors.secondary,
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+        } else {
+            Text(film.genre, color = NovaColors.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
