@@ -375,14 +375,15 @@ async def run_stt(
         await socket.send(json.dumps(config, ensure_ascii=False))
         await asyncio.sleep(0.3)
 
-        chunk_bytes = sample_rate * 2 // 10  # 100 ms at 16 kHz = 3200 bytes
+        chunk_ms = 100
+        chunk_bytes = sample_rate * 2 * chunk_ms // 1000
         chunks = 0
         for offset in range(0, len(pcm), chunk_bytes):
             chunk = pcm[offset : offset + chunk_bytes]
             await socket.send(json.dumps({"audioChunk": {"content": base64.b64encode(chunk).decode("ascii")}}))
             chunks += 1
-            if chunks % 20 == 0:
-                await asyncio.sleep(0.02)
+            # Feed at ~realtime; flooding the socket makes the server drop early audio.
+            await asyncio.sleep(chunk_ms / 1000 * 0.9)
         print(f"STT sent {chunks} audio chunks ({len(pcm)} bytes)", flush=True)
         # Direct docs: closeStream instead of endTurn after the same audio.
         await socket.send(json.dumps({"closeStream": {}}))
@@ -458,6 +459,8 @@ def collect_transcript(events: list[dict]) -> tuple[str, list[dict]]:
 
 
 def build_cues(words: list[dict], total_ms: int) -> list[Cue]:
+    # Ignore trailing watermark/tag words that start at or past the video end.
+    words = [word for word in words if word["start"] < total_ms - 150]
     if not words:
         return []
     groups: list[list[dict]] = []
