@@ -8,7 +8,7 @@ Native Kotlin/Jetpack Compose film discovery app, Android 8.0 (API 26) and later
 - Detail: backdrop hero, provider and Khmer badges, title/channel/score/views, synopsis, local playback progress, Watch/Save actions, CLIFF episode list, external provider link and “More like this”.
 - Discover: search by title, channel or genre and combine with a genre filter. Saved and Discover use adaptive grids. Cards show provider and Khmer-dub badges.
 - Saved: local SharedPreferences bookmarks keyed by provider and video ID, including migration of the old title-based entries. No video download or offline playback.
-- Player: provider controls, WebView fullscreen callbacks, page-load retry, share and external provider link. Khmer-dub playback stores local resume progress and seeks the provider player. The app supplies its Android application ID as the HTTPS Referer for direct embeds. See [YouTube embedded player identification](https://developers.google.com/youtube/terms/required-minimum-functionality).
+- Player: video-only full-screen WebView with centered aspect-fit video, a minimal overlay back button and an optional Khmer/Original audio toggle. Provider page chrome is removed; CLIFF's watch page is isolated to `.cliff-player` with injected `cliff_clean.js`. WebView fullscreen callbacks, page-load retry and local resume progress for Khmer-dub playback are retained. The app supplies its Android application ID as the HTTPS Referer for direct embeds. See [YouTube embedded player identification](https://developers.google.com/youtube/terms/required-minimum-functionality).
 
 ## Scraped catalog pipeline
 
@@ -83,7 +83,7 @@ WAV output is large; for many episodes move `khmer/` to object storage (or trans
 For catalog films that have a `khmer.audioUrl`, the app:
 
 - loads `app/src/main/assets/player.html` through `WebViewAssetLoader` for YouTube/Vimeo, so the provider iframe is controlled by the YouTube IFrame API or Vimeo Player API;
-- loads CLIFF's official watch page in the WebView and injects `app/src/main/assets/cliff_bridge.js` to mute the page `<video>`, expose `setKhmerMode`, and report play/time/duration;
+- loads CLIFF's official watch page in the WebView, injects `app/src/main/assets/cliff_clean.js` to hide site navigation/consent, sign-in and page sections while keeping the player and its controls, then injects `app/src/main/assets/cliff_bridge.js` to mute the page `<video>`, expose `setKhmerMode`, and report play/time/duration;
 - plays the Khmer track with native `MediaPlayer`, seeking to the provider time on play, pause and drift over 500 ms;
 - defaults to **Khmer dub** and offers a **Original audio** switch, with automatic fallback to the original if the Khmer audio fails to load.
 

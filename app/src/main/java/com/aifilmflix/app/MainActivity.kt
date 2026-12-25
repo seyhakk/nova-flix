@@ -140,9 +140,7 @@ private fun NovaFlixApp() {
             BackHandler { playingId = null }
             FilmPlayerScreen(
                 film = playing,
-                saved = playing.bookmarkId in saved,
                 onBack = { playingId = null },
-                onToggleSave = { toggle(playing) },
                 startPositionMs = progress[playing.bookmarkId]?.timeMs ?: 0L,
                 onProgress = { timeMs, durationMs -> saveProgress(playing, timeMs, durationMs) }
             )

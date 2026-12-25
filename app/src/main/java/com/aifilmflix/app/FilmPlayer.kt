@@ -16,12 +16,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -67,67 +65,52 @@ internal fun shareFilm(context: Context, film: Film) {
 @Composable
 internal fun FilmPlayerScreen(
     film: Film,
-    saved: Boolean,
     onBack: () -> Unit,
-    onToggleSave: () -> Unit,
     startPositionMs: Long = 0L,
     onProgress: (Long, Long) -> Unit = { _, _ -> }
 ) {
-    val context = LocalContext.current
     val supportsDub = film.khmer != null
     var useKhmer by remember(film.bookmarkId) { mutableStateOf(supportsDub) }
     var audioNotice by remember(film.bookmarkId) { mutableStateOf<String?>(null) }
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())) {
-            Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                Text("Now playing", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                BookmarkButton(film, saved, onToggleSave)
-                IconButton(onClick = { shareFilm(context, film) }) { Icon(Icons.Default.Share, "Share") }
-            }
-            key(film.bookmarkId) {
-                OfficialPlayer(
-                    film = film,
-                    useKhmer = useKhmer,
-                    startPositionMs = startPositionMs,
-                    onProgress = onProgress,
-                    onKhmerFailed = {
-                        useKhmer = false
-                        audioNotice = "Khmer audio unavailable; original audio restored."
-                    }
-                )
-            }
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (supportsDub) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = useKhmer,
-                            onClick = { useKhmer = true; audioNotice = null },
-                            label = { Text("Khmer dub") }
-                        )
-                        FilterChip(
-                            selected = !useKhmer,
-                            onClick = { useKhmer = false; audioNotice = null },
-                            label = { Text("Original audio") }
-                        )
-                    }
-                    Text(
-                        if (useKhmer) "Original muted · Khmer audio plays in sync" else "Original audio",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp
-                    )
-                    film.khmer?.subtitlesUrl?.let { url ->
-                        TextButton(onClick = { openLink(context, url) }) { Text("Open Khmer subtitles") }
-                    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        key(film.bookmarkId) {
+            OfficialPlayer(
+                film = film,
+                useKhmer = useKhmer,
+                startPositionMs = startPositionMs,
+                onProgress = onProgress,
+                onKhmerFailed = {
+                    useKhmer = false
+                    audioNotice = "Khmer audio unavailable; original audio restored."
                 }
-                audioNotice?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
-                Text(film.title, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp)
-                OutlinedButton(onClick = { openLink(context, film.sourceUrl) }) {
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Open in ${film.provider.label}")
-                }
+            )
+        }
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().displayCutoutPadding()
+                .padding(8.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape)
+        ) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
+        }
+        if (supportsDub) {
+            TextButton(
+                onClick = { useKhmer = !useKhmer; audioNotice = null },
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().displayCutoutPadding()
+                    .padding(8.dp).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(20.dp)),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
+            ) {
+                Text(if (useKhmer) "Khmer" else "Original", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
+        }
+        audioNotice?.let { notice ->
+            Text(
+                notice,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)
+                    .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(8.dp)).padding(10.dp),
+                color = Color.White,
+                fontSize = 12.sp
+            )
         }
     }
 }
@@ -241,26 +224,35 @@ private fun OfficialPlayer(
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun DirectPlayer(film: Film) {
+    val appContext = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val chrome = remember { FullscreenClient() }
+    val cliffCleanJs = remember(appContext, film.provider) {
+        if (film.provider == VideoProvider.CLIFF) {
+            runCatching {
+                appContext.assets.open("cliff_clean.js").bufferedReader().use { it.readText() }
+            }.getOrNull()
+        } else null
+    }
     FullscreenVideo(chrome)
     var attempt by remember { mutableIntStateOf(0) }
     key(attempt, lifecycle) {
         var failed by remember { mutableStateOf(false) }
         var loading by remember { mutableStateOf(true) }
-        BoxWithConstraints(Modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
-            val height = (maxWidth * 9f / 16f).coerceIn(200.dp, 440.dp)
+        BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            val videoWidth = minOf(maxWidth, maxHeight * 16f / 9f)
+            val videoHeight = videoWidth * 9f / 16f
             if (maxWidth < 200.dp) {
-                Text("Open in ${film.provider.label} below to watch.", Modifier.padding(12.dp))
+                Text("Player unavailable", Modifier.padding(12.dp), color = Color.White)
             } else if (failed) {
-                Column(Modifier.height(height), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Couldn’t load the player.")
+                Column(Modifier.size(videoWidth, videoHeight), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Couldn’t load the player.", color = Color.White)
                     TextButton(onClick = { attempt++ }) { Text("Try again") }
                 }
             } else {
                 val observer = remember { mutableStateOf<LifecycleEventObserver?>(null) }
                 AndroidView(
-                    modifier = Modifier.fillMaxWidth().height(height),
+                    modifier = Modifier.width(videoWidth).height(videoHeight),
                     factory = { context ->
                         WebView(context).apply {
                             setBackgroundColor(android.graphics.Color.BLACK)
@@ -278,7 +270,12 @@ private fun DirectPlayer(film: Film) {
                                     }
                                     return true
                                 }
-                                override fun onPageFinished(view: WebView, url: String) { loading = false }
+                                override fun onPageFinished(view: WebView, url: String) {
+                                    if (film.provider == VideoProvider.CLIFF) {
+                                        cliffCleanJs?.let { view.evaluateJavascript(it, null) }
+                                    }
+                                    loading = false
+                                }
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                                     if (request.isForMainFrame) failed = true
                                 }
@@ -315,8 +312,10 @@ private fun DirectPlayer(film: Film) {
                     }
                 )
             }
+            if (loading && !failed) {
+                LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
+            }
         }
-        if (loading && !failed) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
 }
 
@@ -362,6 +361,13 @@ private fun DubbedPlayer(
         if (isCliff) {
             runCatching {
                 context.assets.open("cliff_bridge.js").bufferedReader().use { it.readText() }
+            }.getOrNull()
+        } else null
+    }
+    val cliffCleanJs = remember(context) {
+        if (isCliff) {
+            runCatching {
+                context.assets.open("cliff_clean.js").bufferedReader().use { it.readText() }
             }.getOrNull()
         } else null
     }
@@ -485,13 +491,14 @@ private fun DubbedPlayer(
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
-        val height = (maxWidth * 9f / 16f).coerceIn(200.dp, 440.dp)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        val videoWidth = minOf(maxWidth, maxHeight * 16f / 9f)
+        val videoHeight = videoWidth * 9f / 16f
         if (maxWidth < 200.dp) {
-            Text("Open in ${film.provider.label} below to watch.", Modifier.padding(12.dp))
+            Text("Player unavailable", Modifier.padding(12.dp), color = Color.White)
         } else if (failed) {
-            Column(Modifier.height(height), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Couldn’t load the player.")
+            Column(Modifier.size(videoWidth, videoHeight), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Couldn’t load the player.", color = Color.White)
                 TextButton(onClick = {
                     failed = false
                     pageLoaded = false
@@ -504,7 +511,7 @@ private fun DubbedPlayer(
             key(attempt, lifecycle) {
                 val observer = remember { mutableStateOf<LifecycleEventObserver?>(null) }
                 AndroidView(
-                    modifier = Modifier.fillMaxWidth().height(height),
+                    modifier = Modifier.width(videoWidth).height(videoHeight),
                     factory = { viewContext ->
                         WebView(viewContext).apply {
                             setBackgroundColor(android.graphics.Color.BLACK)
@@ -528,6 +535,9 @@ private fun DubbedPlayer(
                                     return true
                                 }
                                 override fun onPageFinished(view: WebView, url: String) {
+                                    if (isCliff) {
+                                        cliffCleanJs?.let { view.evaluateJavascript(it, null) }
+                                    }
                                     val bridge = cliffBridgeJs
                                     if (isCliff && bridge != null) {
                                         view.evaluateJavascript(bridge) {
@@ -585,6 +595,8 @@ private fun DubbedPlayer(
                 )
             }
         }
+        if (!snapshot.ready && !failed) {
+            LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
+        }
     }
-    if (!snapshot.ready && !failed) LinearProgressIndicator(Modifier.fillMaxWidth())
 }
