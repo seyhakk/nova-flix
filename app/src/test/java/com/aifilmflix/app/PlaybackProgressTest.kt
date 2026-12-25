@@ -38,4 +38,27 @@ class PlaybackProgressTest {
         assertEquals("0:30", formatDuration(30_000L))
         assertEquals("1:01:01", formatDuration(3_661_000L))
     }
+
+    @Test fun watchHistoryKeepsInProgressAndCompletedEntries() {
+        val catalog = CatalogFeed(
+            films = listOf(
+                Film("a", "A", "Creator", listOf("Drama")),
+                Film("b", "B", "Creator", listOf("Drama"))
+            ),
+            source = "test",
+            generatedAt = null
+        )
+        var history = emptyMap<String, WatchHistoryEntry>()
+        history = recordWatchHistory(history, "YOUTUBE:a", 12_000L, 60_000L, 100L)
+        history = recordWatchHistory(history, "YOUTUBE:b", 59_000L, 60_000L, 200L)
+        history = markWatchHistoryStarted(history, "YOUTUBE:a", 300L)
+        assertEquals(2, history.size)
+        assertEquals(300L, history.getValue("YOUTUBE:a").updatedAt)
+        assertFalse(history.getValue("YOUTUBE:a").completed)
+        assertTrue(history.getValue("YOUTUBE:b").completed)
+
+        val decoded = decodeWatchHistory(encodeWatchHistory(history))
+        assertEquals(history, decoded)
+        assertEquals(listOf("a", "b"), watchHistory(catalog, decoded).map { it.first.videoId })
+    }
 }

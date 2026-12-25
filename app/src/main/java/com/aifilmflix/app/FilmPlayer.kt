@@ -73,10 +73,11 @@ internal fun FilmPlayerScreen(
     film: Film,
     onBack: () -> Unit,
     startPositionMs: Long = 0L,
+    preferKhmer: Boolean = true,
     onProgress: (Long, Long) -> Unit = { _, _ -> }
 ) {
     val supportsDub = film.khmer != null && film.provider != VideoProvider.CLIFF
-    var useKhmer by remember(film.bookmarkId) { mutableStateOf(supportsDub) }
+    var useKhmer by remember(film.bookmarkId) { mutableStateOf(supportsDub && preferKhmer) }
     var audioNotice by remember(film.bookmarkId) { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         key(film.bookmarkId) {

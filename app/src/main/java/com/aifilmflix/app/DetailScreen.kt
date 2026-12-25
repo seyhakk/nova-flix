@@ -69,8 +69,8 @@ internal fun FilmDetailScreen(
                             listOf(
                                 Color.Black.copy(alpha = 0.55f),
                                 Color.Transparent,
-                                Color.Black.copy(alpha = 0.25f),
-                                NovaColors.background
+                                Color.Black.copy(alpha = 0.35f),
+                                Color.Black.copy(alpha = 0.85f)
                             )
                         )
                     )
@@ -97,6 +97,7 @@ internal fun FilmDetailScreen(
                                 label,
                                 modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
                                     .padding(horizontal = 5.dp, vertical = 2.dp),
+                                color = Color.White,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -105,6 +106,7 @@ internal fun FilmDetailScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         film.title,
+                        color = Color.White,
                         fontSize = 30.sp,
                         lineHeight = 34.sp,
                         fontWeight = FontWeight.Bold,
@@ -113,7 +115,7 @@ internal fun FilmDetailScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(film.channel, color = NovaColors.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
+                        Text(film.channel, color = Color.White.copy(alpha = 0.82f), fontSize = 13.sp, maxLines = 1)
                         film.score?.takeIf { it > 0.0 }?.let { score ->
                             Text(
                                 "★ ${String.format(Locale.US, "%.1f", score)}",
@@ -123,7 +125,7 @@ internal fun FilmDetailScreen(
                             )
                         }
                         film.views?.takeIf { it > 0L }?.let { views ->
-                            Text("${formatCount(views)} views", color = NovaColors.onSurfaceVariant, fontSize = 13.sp)
+                            Text("${formatCount(views)} views", color = Color.White.copy(alpha = 0.82f), fontSize = 13.sp)
                         }
                     }
                 }
@@ -152,19 +154,31 @@ internal fun FilmDetailScreen(
                     Button(
                         onClick = onPlay,
                         modifier = Modifier.weight(1f).height(48.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color.White,
-                            contentColor = NovaColors.background
+                            contentColor = Color(0xFF0D0B14)
                         )
                     ) {
-                        Icon(Icons.Default.PlayArrow, null)
+                        Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (progress != null) "Continue watching" else "Watch now", fontWeight = FontWeight.Bold)
+                        Text(
+                            if (progress != null) "Continue watching" else "Watch now",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Visible,
+                            softWrap = false
+                        )
                     }
-                    OutlinedButton(onClick = onToggleSave, modifier = Modifier.height(48.dp)) {
-                        Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, null)
+                    OutlinedButton(
+                        onClick = onToggleSave,
+                        modifier = Modifier.height(48.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp)
+                    ) {
+                        Icon(if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (saved) "Saved" else "Save")
+                        Text(if (saved) "Saved" else "Save", maxLines = 1, softWrap = false)
                     }
                 }
                 Text(
@@ -247,7 +261,7 @@ private fun EpisodeRow(
         onClick = onSelect,
         modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = if (selected) Color(0xFF2A2140) else NovaColors.surface
+        color = if (selected) NovaColors.primaryContainer else NovaColors.surface
     ) {
         Row(
             Modifier.fillMaxWidth().padding(10.dp),
@@ -279,7 +293,7 @@ private fun EpisodeRow(
                 Icon(
                     Icons.Default.PlayArrow,
                     "Play ${episode.episodeDisplayTitle}",
-                    tint = if (selected) NovaColors.primary else Color.White
+                    tint = if (selected) NovaColors.primary else NovaColors.onSurface
                 )
             }
         }

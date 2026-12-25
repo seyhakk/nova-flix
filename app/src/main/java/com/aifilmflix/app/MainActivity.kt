@@ -2,14 +2,17 @@ package com.aifilmflix.app
 
 import android.content.Context
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -45,139 +48,221 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-internal val NovaColors = darkColorScheme(
+private val NovaDarkColors = darkColorScheme(
     background = Color(0xFF0D0B14), surface = Color(0xFF17131F),
     primary = Color(0xFFC1A5FF), onPrimary = Color(0xFF280C52), secondary = Color(0xFFF784BD),
-    onBackground = Color.White, onSurface = Color.White, onSurfaceVariant = Color(0xFFBCB5C9)
+    onBackground = Color.White, onSurface = Color.White, onSurfaceVariant = Color(0xFFBCB5C9),
+    primaryContainer = Color(0xFF33234C), onPrimaryContainer = Color.White
 )
+
+private val NovaLightColors = lightColorScheme(
+    background = Color(0xFFF8F5FF), surface = Color(0xFFFFFFFF),
+    primary = Color(0xFF6A45D8), onPrimary = Color.White, secondary = Color(0xFFB53B7C),
+    onBackground = Color(0xFF1D1727), onSurface = Color(0xFF1D1727), onSurfaceVariant = Color(0xFF686078),
+    primaryContainer = Color(0xFFE9DEFD), onPrimaryContainer = Color(0xFF2A0E52)
+)
+
+internal val NovaColors: ColorScheme
+    @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
-        setContent { MaterialTheme(colorScheme = NovaColors) { NovaFlixApp() } }
+        setContent { NovaFlixApp() }
     }
 }
 
-private enum class Tab { Home, Recommend, Discover, Profile }
+private enum class Tab { Home, Recommend, Discover, Settings }
 
 @Composable
 private fun NovaFlixApp() {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     val prefs = remember { context.getSharedPreferences("nova_flix", Context.MODE_PRIVATE) }
-    val repository = remember { CatalogRepository(context) }
-    val original = remember { prefs.getStringSet("watchlist", emptySet()).orEmpty().toSet() }
-    var saved by remember { mutableStateOf(migrateBookmarks(original)) }
-    var feed by remember { mutableStateOf(seedCatalog) }
-    var refreshing by remember { mutableStateOf(false) }
-    var refreshError by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(prefs) {
-        if (saved != original) prefs.edit().putStringSet("watchlist", saved).apply()
+    var themeMode by remember { mutableStateOf(prefs.getString("theme_mode", "system") ?: "system") }
+    val darkTheme = when (themeMode) {
+        "dark" -> true
+        "light" -> false
+        else -> isSystemInDarkTheme()
     }
-    LaunchedEffect(Unit) {
-        val cached = withContext(kotlinx.coroutines.Dispatchers.IO) { repository.cached() }
-        if (cached != null) {
-            feed = cached
-            saved = migrateBookmarks(saved, cached)
+    SideEffect {
+        val window = activity?.window ?: return@SideEffect
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.isAppearanceLightStatusBars = !darkTheme
+        bars.isAppearanceLightNavigationBars = !darkTheme
+    }
+    MaterialTheme(colorScheme = if (darkTheme) NovaDarkColors else NovaLightColors) {
+        val repository = remember { CatalogRepository(context) }
+        val original = remember { prefs.getStringSet("watchlist", emptySet()).orEmpty().toSet() }
+        var saved by remember { mutableStateOf(migrateBookmarks(original)) }
+        var feed by remember { mutableStateOf(seedCatalog) }
+        var refreshing by remember { mutableStateOf(false) }
+        var refreshError by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(prefs) {
+            if (saved != original) prefs.edit().putStringSet("watchlist", saved).apply()
         }
-        if (cached == null || repository.isStale()) {
-            refreshing = true
-        }
-    }
-    fun refreshCatalog() {
-        if (refreshing) return
-        refreshing = true
-        refreshError = null
-    }
-    LaunchedEffect(refreshing) {
-        if (!refreshing) return@LaunchedEffect
-        repository.refresh().onSuccess { updated ->
-            feed = updated
-            saved = migrateBookmarks(saved, updated)
-        }.onFailure { error ->
-            refreshError = error.message ?: "Could not refresh catalog"
-        }
-        refreshing = false
-    }
-    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    var playingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var genre by rememberSaveable { mutableStateOf<String?>(null) }
-    var progress by remember { mutableStateOf(decodePlaybackProgress(prefs.getString("playback_progress", null))) }
-    val screens = rememberSaveableStateHolder()
-    val selected = selectedId?.let { feed.filmsById[it] ?: seedCatalog.filmsById[it] }
-    val playing = playingId?.let { feed.filmsById[it] ?: seedCatalog.filmsById[it] }
-
-    fun toggle(film: Film) {
-        saved = toggleBookmark(saved, film)
-        prefs.edit().putStringSet("watchlist", saved).apply()
-    }
-    fun openDetails(film: Film) { selectedId = film.bookmarkId }
-    fun play(film: Film) {
-        selectedId = film.bookmarkId
-        playingId = film.bookmarkId
-    }
-    fun saveProgress(film: Film, timeMs: Long, durationMs: Long) {
-        val updated = recordPlaybackProgress(progress, film.bookmarkId, timeMs, durationMs)
-        if (updated == progress) return
-        progress = updated
-        prefs.edit().putString("playback_progress", encodePlaybackProgress(updated)).apply()
-    }
-    fun browse(filter: String?) {
-        query = ""
-        genre = filter
-        screens.removeState(Tab.Discover.name)
-        tab = Tab.Discover
-    }
-
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        if (playing != null) {
-            BackHandler { playingId = null }
-            FilmPlayerScreen(
-                film = playing,
-                onBack = { playingId = null },
-                startPositionMs = progress[playing.bookmarkId]?.timeMs ?: 0L,
-                onProgress = { timeMs, durationMs -> saveProgress(playing, timeMs, durationMs) }
-            )
-        } else if (selected != null) {
-            BackHandler { selectedId = null }
-            key(selected.bookmarkId) {
-                FilmDetailScreen(
-                    film = selected,
-                    catalog = feed,
-                    saved = selected.bookmarkId in saved,
-                    progress = progress[selected.bookmarkId],
-                    onBack = { selectedId = null },
-                    onPlay = { play(selected) },
-                    onPlayFilm = ::play,
-                    onToggleSave = { toggle(selected) },
-                    onSelectFilm = ::openDetails,
-                    onBrowseGenre = {
-                        selectedId = null
-                        browse(it)
-                    }
-                )
+        LaunchedEffect(Unit) {
+            val cached = withContext(Dispatchers.IO) { repository.cached() }
+            if (cached != null) {
+                feed = cached
+                saved = migrateBookmarks(saved, cached)
             }
-        } else {
-            BackHandler(enabled = tab != Tab.Home) { tab = Tab.Home }
-            Scaffold(bottomBar = { AppNavigation(tab) { tab = it } }) { padding ->
-                Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                    screens.SaveableStateProvider(tab.name) {
-                        when (tab) {
-                            Tab.Home -> HomeScreen(feed, saved, progress, ::toggle, ::openDetails, ::play, ::browse)
-                            Tab.Recommend -> RecommendScreen(feed, saved, ::toggle, ::openDetails, ::play)
-                            Tab.Discover -> DiscoverScreen(feed, query, { query = it }, genre, { genre = it }, saved, ::toggle, ::openDetails)
-                            Tab.Profile -> ProfileScreen(
-                                feed, saved, ::toggle, ::openDetails,
-                                refreshing, refreshError, ::refreshCatalog
-                            ) { browse(null) }
+            if (cached == null || repository.isStale()) {
+                refreshing = true
+            }
+        }
+        fun refreshCatalog() {
+            if (refreshing) return
+            refreshing = true
+            refreshError = null
+        }
+        LaunchedEffect(refreshing) {
+            if (!refreshing) return@LaunchedEffect
+            repository.refresh().onSuccess { updated ->
+                feed = updated
+                saved = migrateBookmarks(saved, updated)
+            }.onFailure { error ->
+                refreshError = error.message ?: "Could not refresh catalog"
+            }
+            refreshing = false
+        }
+        var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+        var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+        var playingId by rememberSaveable { mutableStateOf<String?>(null) }
+        var query by rememberSaveable { mutableStateOf("") }
+        var genre by rememberSaveable { mutableStateOf<String?>(null) }
+        var progress by remember { mutableStateOf(decodePlaybackProgress(prefs.getString("playback_progress", null))) }
+        var history by remember { mutableStateOf(decodeWatchHistory(prefs.getString("watch_history", null))) }
+        var preferKhmerAudio by remember { mutableStateOf(prefs.getBoolean("prefer_khmer_audio", true)) }
+        var adsRemoved by remember { mutableStateOf(prefs.getBoolean("ads_removed", false)) }
+        val screens = rememberSaveableStateHolder()
+        val selected = selectedId?.let { feed.filmsById[it] ?: seedCatalog.filmsById[it] }
+        val playing = playingId?.let { feed.filmsById[it] ?: seedCatalog.filmsById[it] }
+
+        fun toggle(film: Film) {
+            saved = toggleBookmark(saved, film)
+            prefs.edit().putStringSet("watchlist", saved).apply()
+        }
+        fun openDetails(film: Film) { selectedId = film.bookmarkId }
+        fun play(film: Film) {
+            val updatedHistory = markWatchHistoryStarted(history, film.bookmarkId)
+            if (updatedHistory != history) {
+                history = updatedHistory
+                prefs.edit().putString("watch_history", encodeWatchHistory(updatedHistory)).apply()
+            }
+            selectedId = film.bookmarkId
+            playingId = film.bookmarkId
+        }
+        fun saveProgress(film: Film, timeMs: Long, durationMs: Long) {
+            val updatedHistory = recordWatchHistory(history, film.bookmarkId, timeMs, durationMs)
+            if (updatedHistory != history) {
+                history = updatedHistory
+                prefs.edit().putString("watch_history", encodeWatchHistory(updatedHistory)).apply()
+            }
+            val updated = recordPlaybackProgress(progress, film.bookmarkId, timeMs, durationMs)
+            if (updated == progress) return
+            progress = updated
+            prefs.edit().putString("playback_progress", encodePlaybackProgress(updated)).apply()
+        }
+        fun browse(filter: String?) {
+            query = ""
+            genre = filter
+            screens.removeState(Tab.Discover.name)
+            tab = Tab.Discover
+        }
+
+        Surface(
+            Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground
+        ) {
+            if (playing != null) {
+                BackHandler { playingId = null }
+                FilmPlayerScreen(
+                    film = playing,
+                    onBack = { playingId = null },
+                    startPositionMs = progress[playing.bookmarkId]?.timeMs ?: 0L,
+                    preferKhmer = preferKhmerAudio,
+                    onProgress = { timeMs, durationMs -> saveProgress(playing, timeMs, durationMs) }
+                )
+            } else if (selected != null) {
+                BackHandler { selectedId = null }
+                key(selected.bookmarkId) {
+                    FilmDetailScreen(
+                        film = selected,
+                        catalog = feed,
+                        saved = selected.bookmarkId in saved,
+                        progress = progress[selected.bookmarkId],
+                        onBack = { selectedId = null },
+                        onPlay = { play(selected) },
+                        onPlayFilm = ::play,
+                        onToggleSave = { toggle(selected) },
+                        onSelectFilm = ::openDetails,
+                        onBrowseGenre = {
+                            selectedId = null
+                            browse(it)
+                        }
+                    )
+                }
+            } else {
+                BackHandler(enabled = tab != Tab.Home) { tab = Tab.Home }
+                Scaffold(bottomBar = { AppNavigation(tab) { tab = it } }) { padding ->
+                    Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                        screens.SaveableStateProvider(tab.name) {
+                            when (tab) {
+                                Tab.Home -> HomeScreen(feed, saved, progress, ::toggle, ::openDetails, ::play, ::browse)
+                                Tab.Recommend -> RecommendScreen(feed, saved, ::toggle, ::openDetails, ::play)
+                                Tab.Discover -> DiscoverScreen(feed, query, { query = it }, genre, { genre = it }, saved, ::toggle, ::openDetails)
+                                Tab.Settings -> SettingsScreen(
+                                    feed = feed,
+                                    saved = saved,
+                                    history = history,
+                                    onToggleSave = ::toggle,
+                                    onOpenDetails = ::openDetails,
+                                    onPlay = ::play,
+                                    onClearHistory = {
+                                        history = emptyMap()
+                                        prefs.edit().remove("watch_history").apply()
+                                    },
+                                    themeMode = themeMode,
+                                    onThemeModeChange = { mode ->
+                                        themeMode = mode
+                                        prefs.edit().putString("theme_mode", mode).apply()
+                                    },
+                                    preferKhmerAudio = preferKhmerAudio,
+                                    onPreferKhmerAudioChange = { enabled ->
+                                        preferKhmerAudio = enabled
+                                        prefs.edit().putBoolean("prefer_khmer_audio", enabled).apply()
+                                    },
+                                    adsRemoved = adsRemoved,
+                                    onRemoveAds = {
+                                        Toast.makeText(
+                                            context,
+                                            "Ads and Google Play purchases are not enabled in this build yet.",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    },
+                                    onRestorePurchase = {
+                                        Toast.makeText(
+                                            context,
+                                            "Google Play purchases are not enabled in this build yet.",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    },
+                                    refreshing = refreshing,
+                                    refreshError = refreshError,
+                                    onRefresh = ::refreshCatalog,
+                                    browse = { browse(null) }
+                                )
+                            }
                         }
                     }
                 }
@@ -188,18 +273,23 @@ private fun NovaFlixApp() {
 
 @Composable
 private fun AppNavigation(tab: Tab, onSelect: (Tab) -> Unit) {
-    NavigationBar(containerColor = Color(0xFF13101C)) {
+    NavigationBar(containerColor = NovaColors.surface) {
         Tab.entries.forEach { item ->
             val icon = when (item) {
                 Tab.Home -> Icons.Default.Home
                 Tab.Recommend -> Icons.Default.PlayCircle
                 Tab.Discover -> Icons.Default.Explore
-                Tab.Profile -> Icons.Default.AccountCircle
+                Tab.Settings -> Icons.Default.Settings
             }
             NavigationBarItem(selected = item == tab, onClick = { onSelect(item) },
                 icon = { Icon(icon, null) }, label = { Text(item.name) },
-                colors = NavigationBarItemDefaults.colors(selectedIconColor = NovaColors.primary,
-                    selectedTextColor = NovaColors.primary, indicatorColor = Color(0xFF33234C)))
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = NovaColors.primary,
+                    selectedTextColor = NovaColors.primary,
+                    indicatorColor = NovaColors.primaryContainer,
+                    unselectedIconColor = NovaColors.onSurfaceVariant,
+                    unselectedTextColor = NovaColors.onSurfaceVariant
+                ))
         }
     }
 }
@@ -297,7 +387,7 @@ private fun RecommendationSlideshow(
                 Box(Modifier.padding(horizontal = 3.dp)
                     .size(if (index == pager.currentPage) 8.dp else 6.dp)
                     .clip(CircleShape)
-                    .background(if (index == pager.currentPage) NovaColors.primary else Color.White.copy(alpha = 0.3f)))
+                    .background(if (index == pager.currentPage) NovaColors.primary else NovaColors.onSurface.copy(alpha = 0.3f)))
             }
         }
     }
@@ -368,13 +458,13 @@ private fun FeaturedCard(
         )))
         BookmarkButton(film, saved, toggle, Modifier.align(Alignment.TopEnd).padding(10.dp))
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(18.dp)) {
-            Text("RECOMMENDED", color = NovaColors.secondary, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.5.sp)
+            Text("RECOMMENDED", color = Color(0xFFF784BD), fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.5.sp)
             Spacer(Modifier.height(6.dp))
-            Text(film.title, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Text("${film.genre}  ·  ${film.channel}", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(film.title, color = Color.White, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text("${film.genre}  ·  ${film.channel}", color = Color.White.copy(alpha = 0.82f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onPlay, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = NovaColors.background)) {
+                Button(onClick = onPlay, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF0D0B14))) {
                     Icon(Icons.Default.PlayArrow, null); Text("Play", fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(onClick = onDetails, colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) {
@@ -519,7 +609,7 @@ private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -
                             value = query,
                             onValueChange = onQuery,
                             singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                            textStyle = TextStyle(color = NovaColors.onSurface, fontSize = 14.sp),
                             cursorBrush = SolidColor(NovaColors.primary),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -591,8 +681,8 @@ private fun GenrePill(label: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = if (selected) Color.White else NovaColors.surface,
-        contentColor = if (selected) NovaColors.background else Color.White
+        color = if (selected) NovaColors.primary else NovaColors.surface,
+        contentColor = if (selected) NovaColors.onPrimary else NovaColors.onSurface
     ) {
         Text(
             label,
@@ -683,10 +773,10 @@ private fun RecommendScreen(
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 22.dp, end = 22.dp, bottom = 30.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (film.genre.isNotBlank()) {
-                    Text(film.genre.uppercase(), color = NovaColors.secondary, fontSize = 11.sp,
+                    Text(film.genre.uppercase(), color = Color(0xFFF784BD), fontSize = 11.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(film.title, fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Black,
+                Text(film.title, color = Color.White, fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Black,
                     maxLines = 4, overflow = TextOverflow.Ellipsis)
                 Text(film.channel, color = Color.White.copy(alpha = 0.78f), fontSize = 14.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -695,7 +785,7 @@ private fun RecommendScreen(
                     Button(onClick = { play(film) },
                         modifier = Modifier.height(46.dp),
                         shape = RoundedCornerShape(24.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = NovaColors.background)) {
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF0D0B14))) {
                         Icon(Icons.Default.PlayArrow, null); Text("Play", fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(onClick = { openDetails(film) },
@@ -722,87 +812,5 @@ private fun EmptyState(message: String, action: String, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun ProfileScreen(
-    feed: CatalogFeed,
-    saved: Set<String>,
-    toggle: (Film) -> Unit,
-    openDetails: (Film) -> Unit,
-    refreshing: Boolean,
-    refreshError: String?,
-    onRefresh: () -> Unit,
-    browse: () -> Unit
-) {
-    val bookmarks = remember(feed.films, saved) { feed.films.filter { it.bookmarkId in saved } }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Profile", fontWeight = FontWeight.Bold, fontSize = 28.sp)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.AccountCircle, null, Modifier.size(44.dp), tint = NovaColors.primary)
-                    Text("Guest viewer", Modifier.padding(start = 12.dp), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                }
-                Text("Saved films are bookmarks on this device. Saving a film doesn’t download the video.", color = NovaColors.onSurfaceVariant, fontSize = 13.sp)
-            }
-        }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Saved films", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text("${bookmarks.size}", color = NovaColors.onSurfaceVariant, fontSize = 12.sp)
-            }
-        }
-        if (bookmarks.isEmpty()) {
-            item {
-                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Bookmark a film to find it here later.", color = NovaColors.onSurfaceVariant, fontSize = 13.sp)
-                    TextButton(onClick = browse) { Text("Explore films") }
-                }
-            }
-        } else {
-            lazyItems(bookmarks, key = { it.bookmarkId }) { film ->
-                SavedRow(film, { openDetails(film) }, { toggle(film) })
-            }
-        }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                HorizontalDivider()
-                Text("Catalog", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "${feed.films.size} titles loaded" + (feed.generatedAt?.let { " · Updated $it" } ?: ""),
-                    color = NovaColors.onSurfaceVariant,
-                    fontSize = 13.sp
-                )
-                Button(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.fillMaxWidth()) {
-                    if (refreshing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    else Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (refreshing) "Refreshing catalog…" else "Refresh catalog")
-                }
-                refreshError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
-                Text("The app refreshes public catalog metadata, titles, thumbnails and official provider links. Videos stay with YouTube, Vimeo and the series providers and are never downloaded.", color = NovaColors.onSurfaceVariant, fontSize = 13.sp)
-            }
-        }
-    }
-}
 
-@Composable
-private fun SavedRow(film: Film, onOpen: () -> Unit, onRemove: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(NovaColors.surface)
-            .clickable(onClick = onOpen).padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.width(116.dp).aspectRatio(16f / 9).clip(RoundedCornerShape(10.dp))) {
-            Artwork(film, Modifier.matchParentSize())
-            ProviderBadge(film.provider, Modifier.align(Alignment.TopStart).padding(4.dp))
-        }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(film.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(film.channel, color = NovaColors.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        IconButton(onClick = onRemove) {
-            Icon(Icons.Default.Bookmark, "Remove ${film.title} from Saved", tint = NovaColors.secondary)
-        }
-    }
-}
+
