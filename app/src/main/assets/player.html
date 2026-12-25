@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <style>
+    html, body, #player-host { width: 100%; height: 100%; margin: 0; padding: 0; background: #000; overflow: hidden; }
+    iframe, #player { width: 100%; height: 100%; border: 0; display: block; background: #000; }
+  </style>
+</head>
+<body>
+<div id="player-host"></div>
+<script>
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var provider = params.get('provider') || '';
+  var videoId = params.get('videoId') || '';
+  var khmerMode = true;
+  var ready = false;
+  var playing = false;
+  var currentTime = 0;
+  var duration = 0;
+  var muted = true;
+  var lastError = null;
+  var player = null;
+  var vimeoPlayer = null;
+
+  function safeNumber(value) {
+    var n = Number(value);
+    return isFinite(n) && n >= 0 ? n : 0;
+  }
+
+  function report(force) {
+    var state = {
+      ready: ready,
+      playing: playing,
+      time: safeNumber(currentTime),
+      duration: safeNumber(duration),
+      muted: muted,
+      error: lastError
+    };
+    try {
+      if (window.NovaPlayer && window.NovaPlayer.onPlayerEvent) {
+        window.NovaPlayer.onPlayerEvent(JSON.stringify(state));
+      }
+    } catch (e) { /* bridge unavailable */ }
+  }
+
+  function setError(code) {
+    lastError = String(code || 'player_error');
+    ready = false;
+    playing = false;
+    report();
+  }
+
+  function applyKhmerMode() {
+    muted = !!khmerMode;
+    try {
+      if (provider === 'youtube' && player && player.mute && player.unMute) {
+        if (khmerMode) player.mute(); else player.unMute();
+      } else if (provider === 'vimeo' && vimeoPlayer) {
+        vimeoPlayer.setVolume(khmerMode ? 0 : 1).catch(function () {});
+      }
+    } catch (e) { /* player not ready yet */ }
+    report();
+  }
+
+  window.setKhmerMode = function (on) {
+    khmerMode = !!on;
+    applyKhmerMode();
+  };
+
+  function bootYouTube() {
+    var host = document.getElementById('player-host');
+    var mount = document.createElement('div');
+    mount.id = 'player';
+    host.appendChild(mount);
+    var timer = setTimeout(function () {
+      if (!ready) setError('youtube_api_timeout');
+    }, 15000);
+    window.onYouTubeIframeAPIReady = function () {
+      try {
+        player = new YT.Player('player', {
+          width: '100%',
+          height: '100%',
+          videoId: videoId,
+          playerVars: {
+            playsinline: 1,
+            rel: 0,
+            controls: 1,
+            fs: 1,
+            enablejsapi: 1,
+            origin: window.location.origin
+          },
+          events: {
+            onReady: function () {
+              clearTimeout(timer);
+              ready = true;
+              applyKhmerMode();
+            },
+            onStateChange: function (event) {
+              playing = event.data === 1;
+              if (event.data === 1 || event.data === 0) {
+                try {
+                  currentTime = player.getCurrentTime();
+                  duration = player.getDuration();
+                } catch (e) {}
+              }
+              report();
+            },
+            onError: function (event) {
+              setError('youtube_error_' + event.data);
+            }
+          }
+        });
+      } catch (e) {
+        setError('youtube_init_failed');
+      }
+    };
+    var script = document.createElement('script');
+    script.src = 'https://www.youtube.com/iframe_api';
+    script.async = true;
+    script.onerror = function () { setError('youtube_api_failed'); };
+    document.head.appendChild(script);
+  }
+
+  function bootVimeo() {
+    var host = document.getElementById('player-host');
+    var iframe = document.createElement('iframe');
+    iframe.id = 'vimeo-player';
+    iframe.src = 'https://player.vimeo.com/video/' + encodeURIComponent(videoId) +
+      '?playsinline=1&autoplay=0&title=0&byline=0&portrait=0';
+    iframe.allow = 'autoplay; fullscreen; picture-in-picture';
+    iframe.setAttribute('allowfullscreen', '');
+    host.appendChild(iframe);
+
+    function bootPlayer() {
+      try {
+        vimeoPlayer = new Vimeo.Player(iframe);
+        vimeoPlayer.ready().then(function () {
+          ready = true;
+          applyKhmerMode();
+        }).catch(function () {
+          setError('vimeo_ready_failed');
+        });
+        vimeoPlayer.on('play', function () { playing = true; report(); });
+        vimeoPlayer.on('pause', function () { playing = false; report(); });
+        vimeoPlayer.on('ended', function () { playing = false; report(); });
+        vimeoPlayer.on('seeked', function () { refreshVimeoTime(); report(); });
+        vimeoPlayer.on('timeupdate', function (data) {
+          currentTime = safeNumber(data.seconds);
+          duration = safeNumber(data.duration);
+          report();
+        });
+        vimeoPlayer.on('volumechange', function (data) {
+          if (data && typeof data.volume === 'number') {
+            muted = data.volume === 0;
+          }
+        });
+        vimeoPlayer.on('error', function () {
+          setError('vimeo_error');
+        });
+      } catch (e) {
+        setError('vimeo_init_failed');
+      }
+    }
+
+    if (window.Vimeo && Vimeo.Player) {
+      bootPlayer();
+      return;
+    }
+    var script = document.createElement('script');
+    script.src = 'https://player.vimeo.com/api/player.js';
+    script.async = true;
+    script.onload = bootPlayer;
+    script.onerror = function () { setError('vimeo_api_failed'); };
+    document.head.appendChild(script);
+  }
+
+  function refreshVimeoTime() {
+    if (!vimeoPlayer) return;
+    try {
+      vimeoPlayer.getCurrentTime().then(function (t) { currentTime = safeNumber(t); }).catch(function () {});
+      vimeoPlayer.getDuration().then(function (d) { duration = safeNumber(d); }).catch(function () {});
+    } catch (e) {}
+  }
+
+  function poll() {
+    if (provider === 'youtube' && player) {
+      try {
+        if (player.getCurrentTime) currentTime = player.getCurrentTime();
+        if (player.getDuration) duration = player.getDuration();
+        if (player.getPlayerState) playing = player.getPlayerState() === 1;
+      } catch (e) {}
+    } else if (provider === 'vimeo') {
+      refreshVimeoTime();
+    }
+    report();
+  }
+
+  if (provider === 'youtube' && videoId) {
+    bootYouTube();
+  } else if (provider === 'vimeo' && videoId) {
+    bootVimeo();
+  } else {
+    setError('unsupported_provider');
+  }
+  setInterval(poll, 250);
+})();
+</script>
+</body>
+</html>

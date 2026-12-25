@@ -4,7 +4,11 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.webkit.*
 import android.widget.Toast
@@ -34,6 +38,9 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.webkit.WebViewAssetLoader
+import org.json.JSONObject
+import kotlin.math.abs
 
 internal fun openLink(context: Context, url: String) {
     launch(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -59,6 +66,10 @@ private fun share(context: Context, film: Film) {
 @Composable
 internal fun FilmPlayerScreen(film: Film, saved: Boolean, onBack: () -> Unit, onToggleSave: () -> Unit) {
     val context = LocalContext.current
+    val supportsDub = film.khmer != null &&
+        (film.provider == VideoProvider.YOUTUBE || film.provider == VideoProvider.VIMEO)
+    var useKhmer by remember(film.bookmarkId) { mutableStateOf(supportsDub) }
+    var audioNotice by remember(film.bookmarkId) { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())) {
             Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -67,18 +78,37 @@ internal fun FilmPlayerScreen(film: Film, saved: Boolean, onBack: () -> Unit, on
                 BookmarkButton(film, saved, onToggleSave)
                 IconButton(onClick = { share(context, film) }) { Icon(Icons.Default.Share, "Share") }
             }
-            key(film.bookmarkId) { OfficialPlayer(film) }
+            key(film.bookmarkId) {
+                OfficialPlayer(film, useKhmer, onKhmerFailed = {
+                    useKhmer = false
+                    audioNotice = "Khmer audio unavailable; original audio restored."
+                })
+            }
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(film.title, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp)
-                if (film.genre.isNotBlank()) Text(film.genre, color = MaterialTheme.colorScheme.primary)
-                Text("${film.provider.label} channel · ${film.channel}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                film.description?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                if (film.score != null || film.views != null) {
-                    Text(buildList {
-                        film.score?.let { add("AFF score $it") }
-                        film.views?.let { add("$it views") }
-                    }.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                if (supportsDub) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = useKhmer,
+                            onClick = { useKhmer = true; audioNotice = null },
+                            label = { Text("Khmer dub") }
+                        )
+                        FilterChip(
+                            selected = !useKhmer,
+                            onClick = { useKhmer = false; audioNotice = null },
+                            label = { Text("Original audio") }
+                        )
+                    }
+                    Text(
+                        if (useKhmer) "Original muted · Khmer audio plays in sync" else "Original audio",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp
+                    )
+                    film.khmer?.subtitlesUrl?.let { url ->
+                        TextButton(onClick = { openLink(context, url) }) { Text("Open Khmer subtitles") }
+                    }
                 }
+                audioNotice?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                Text(film.title, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp)
                 OutlinedButton(onClick = { openLink(context, film.sourceUrl) }) {
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -137,9 +167,62 @@ private fun FullscreenVideo(client: FullscreenClient) {
     }
 }
 
+private data class PlayerSnapshot(
+    val ready: Boolean = false,
+    val playing: Boolean = false,
+    val timeMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val error: String? = null
+)
+
+private class PlayerBridge(
+    private val handler: Handler,
+    private val onEvent: (String) -> Unit
+) {
+    @JavascriptInterface
+    fun onPlayerEvent(payload: String) {
+        handler.post { onEvent(payload) }
+    }
+}
+
+private fun parsePlayerSnapshot(raw: String): PlayerSnapshot? = runCatching {
+    val json = JSONObject(raw)
+    PlayerSnapshot(
+        ready = json.optBoolean("ready", false),
+        playing = json.optBoolean("playing", false),
+        timeMs = (json.optDouble("time", 0.0) * 1000.0).toLong().coerceAtLeast(0L),
+        durationMs = (json.optDouble("duration", 0.0) * 1000.0).toLong().coerceAtLeast(0L),
+        error = if (json.isNull("error")) null else json.optString("error").takeIf { it.isNotBlank() }
+    )
+}.getOrNull()
+
+private fun playerWrapperUrl(film: Film): String {
+    val provider = if (film.provider == VideoProvider.YOUTUBE) "youtube" else "vimeo"
+    return Uri.Builder()
+        .scheme("https")
+        .authority("appassets.androidplatform.net")
+        .path("/assets/player.html")
+        .appendQueryParameter("provider", provider)
+        .appendQueryParameter("videoId", film.videoId)
+        .build()
+        .toString()
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun OfficialPlayer(film: Film) {
+private fun OfficialPlayer(film: Film, useKhmer: Boolean, onKhmerFailed: (String) -> Unit) {
+    val supportsDub = film.khmer != null &&
+        (film.provider == VideoProvider.YOUTUBE || film.provider == VideoProvider.VIMEO)
+    if (supportsDub) {
+        DubbedPlayer(film, useKhmer, onKhmerFailed)
+    } else {
+        DirectPlayer(film)
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun DirectPlayer(film: Film) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val chrome = remember { FullscreenClient() }
     FullscreenVideo(chrome)
@@ -218,4 +301,209 @@ private fun OfficialPlayer(film: Film) {
         }
         if (loading && !failed) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun DubbedPlayer(film: Film, useKhmer: Boolean, onKhmerFailed: (String) -> Unit) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val chrome = remember { FullscreenClient() }
+    FullscreenVideo(chrome)
+    var attempt by remember { mutableIntStateOf(0) }
+    var failed by remember { mutableStateOf(false) }
+    var pageLoaded by remember { mutableStateOf(false) }
+    val webViewState = remember { mutableStateOf<WebView?>(null) }
+    val statusState = remember { mutableStateOf(PlayerSnapshot()) }
+    val snapshot = statusState.value
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val bridge = remember(statusState) {
+        PlayerBridge(mainHandler) { payload ->
+            parsePlayerSnapshot(payload)?.let { statusState.value = it }
+        }
+    }
+    val assetLoader = remember(context) {
+        WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+            .build()
+    }
+    val wrapperUrl = remember(film.bookmarkId) { playerWrapperUrl(film) }
+    val currentOnKhmerFailed by rememberUpdatedState(onKhmerFailed)
+    val audioPlayerState = remember { mutableStateOf<MediaPlayer?>(null) }
+    var audioPrepared by remember { mutableStateOf(false) }
+    var audioEnded by remember { mutableStateOf(false) }
+    var audioDurationMs by remember { mutableStateOf(0L) }
+    val audioUrl = film.khmer?.audioUrl
+
+    LaunchedEffect(snapshot.error) {
+        if (snapshot.error != null) failed = true
+    }
+
+    LaunchedEffect(pageLoaded, useKhmer, webViewState.value) {
+        if (pageLoaded) {
+            webViewState.value?.evaluateJavascript(
+                "window.setKhmerMode(${if (useKhmer) "true" else "false"});",
+                null
+            )
+        }
+    }
+
+    DisposableEffect(film.bookmarkId, useKhmer, audioUrl) {
+        audioPlayerState.value?.let { runCatching { it.release() } }
+        audioPlayerState.value = null
+        audioPrepared = false
+        audioEnded = false
+        audioDurationMs = 0L
+        if (!useKhmer || audioUrl.isNullOrBlank()) {
+            return@DisposableEffect onDispose {}
+        }
+        val player = MediaPlayer()
+        audioPlayerState.value = player
+        try {
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            player.setDataSource(audioUrl)
+            player.setOnPreparedListener { prepared ->
+                if (audioPlayerState.value === prepared) {
+                    audioPrepared = true
+                    audioDurationMs = prepared.duration.toLong().coerceAtLeast(0L)
+                }
+            }
+            player.setOnCompletionListener { audioEnded = true }
+            player.setOnErrorListener { _, what, extra ->
+                currentOnKhmerFailed("audio_error_${what}_${extra}")
+                true
+            }
+            player.prepareAsync()
+        } catch (_: Exception) {
+            runCatching { player.release() }
+            audioPlayerState.value = null
+            currentOnKhmerFailed("audio_load_failed")
+        }
+        onDispose {
+            if (audioPlayerState.value === player) audioPlayerState.value = null
+            audioPrepared = false
+            audioEnded = false
+            runCatching { player.release() }
+        }
+    }
+
+    LaunchedEffect(useKhmer, audioPrepared, audioEnded, snapshot.playing, snapshot.timeMs) {
+        val player = audioPlayerState.value ?: return@LaunchedEffect
+        if (!useKhmer) {
+            runCatching { if (player.isPlaying) player.pause() }
+            return@LaunchedEffect
+        }
+        if (!audioPrepared) return@LaunchedEffect
+        runCatching {
+            if (!snapshot.playing) {
+                if (player.isPlaying) player.pause()
+                return@runCatching
+            }
+            val videoMs = snapshot.timeMs.coerceAtLeast(0L)
+            if (audioEnded) {
+                if (audioDurationMs > 0L && videoMs < audioDurationMs - 1500L) {
+                    audioEnded = false
+                } else {
+                    return@runCatching
+                }
+            }
+            val audioMs = player.currentPosition.toLong()
+            if (!player.isPlaying) {
+                player.seekTo(videoMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                player.start()
+            } else if (abs(audioMs - videoMs) > 500L) {
+                player.seekTo(videoMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            }
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
+        val height = (maxWidth * 9f / 16f).coerceIn(200.dp, 440.dp)
+        if (maxWidth < 200.dp) {
+            Text("Open in ${film.provider.label} below to watch.", Modifier.padding(12.dp))
+        } else if (failed) {
+            Column(Modifier.height(height), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Couldn’t load the player.")
+                TextButton(onClick = {
+                    failed = false
+                    pageLoaded = false
+                    webViewState.value = null
+                    statusState.value = PlayerSnapshot()
+                    attempt++
+                }) { Text("Try again") }
+            }
+        } else {
+            key(attempt, lifecycle) {
+                val observer = remember { mutableStateOf<LifecycleEventObserver?>(null) }
+                AndroidView(
+                    modifier = Modifier.fillMaxWidth().height(height),
+                    factory = { viewContext ->
+                        WebView(viewContext).apply {
+                            setBackgroundColor(android.graphics.Color.BLACK)
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            settings.mediaPlaybackRequiresUserGesture = true
+                            webChromeClient = chrome
+                            addJavascriptInterface(bridge, "NovaPlayer")
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                                    return assetLoader.shouldInterceptRequest(request.url)
+                                }
+                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                    if (!request.isForMainFrame) return false
+                                    val url = request.url.toString()
+                                    if (url.startsWith("https://appassets.androidplatform.net/")) return false
+                                    if (request.hasGesture() && request.url.scheme == "https") openLink(viewContext, url)
+                                    return true
+                                }
+                                override fun onPageFinished(view: WebView, url: String) { pageLoaded = true }
+                                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                                    if (request.isForMainFrame) failed = true
+                                }
+                                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                                    if (request.isForMainFrame) failed = true
+                                }
+                            }
+                            val listener = LifecycleEventObserver { _, event ->
+                                when (event) {
+                                    Lifecycle.Event.ON_PAUSE -> {
+                                        onPause()
+                                        audioPlayerState.value?.let { audio ->
+                                            runCatching { if (audio.isPlaying) audio.pause() }
+                                        }
+                                    }
+                                    Lifecycle.Event.ON_RESUME -> onResume()
+                                    else -> Unit
+                                }
+                            }
+                            observer.value = listener
+                            lifecycle.addObserver(listener)
+                            loadUrl(wrapperUrl)
+                        }
+                    },
+                    update = { webViewState.value = it },
+                    onRelease = { player ->
+                        observer.value?.let { lifecycle.removeObserver(it) }
+                        if (webViewState.value === player) webViewState.value = null
+                        pageLoaded = false
+                        chrome.onHideCustomView()
+                        player.removeJavascriptInterface("NovaPlayer")
+                        player.webChromeClient = null
+                        player.webViewClient = WebViewClient()
+                        player.stopLoading()
+                        player.onPause()
+                        player.destroy()
+                    }
+                )
+            }
+        }
+    }
+    if (!snapshot.ready && !failed) LinearProgressIndicator(Modifier.fillMaxWidth())
 }

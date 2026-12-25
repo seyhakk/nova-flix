@@ -75,7 +75,18 @@ python -I dub_pipeline\khmer_dub.py --input sample.srt --output-dir out --platfo
 python -I dub_pipeline\test_khmer_dub.py
 ```
 
-WAV output is large; for many episodes move `khmer/` to object storage (or transcode to MP3) instead of keeping every file on the `catalog` branch. Do not publish derivative audio for a title unless its rights holder permits it. The app currently parses/plays official embeds only; synced dub playback needs a rehosted or provider-approved stream.
+WAV output is large; for many episodes move `khmer/` to object storage (or transcode to MP3) instead of keeping every file on the `catalog` branch. Do not publish derivative audio for a title unless its rights holder permits it.
+
+## Khmer dub playback (YouTube and Vimeo)
+
+For catalog films that have a `khmer.audioUrl` and use YouTube or Vimeo, the app now:
+
+- loads `app/src/main/assets/player.html` through `WebViewAssetLoader` so the provider iframe is controlled by the YouTube IFrame API or Vimeo Player API;
+- mutes the provider player and plays the Khmer track with native `MediaPlayer`, seeking to the provider time on play, pause and drift over 500 ms;
+- defaults to **Khmer dub** and offers a **Original audio** switch, with automatic fallback to the original if the Khmer audio fails to load;
+- leaves Bilibili direct embeds unchanged until a source video/rights path is available.
+
+Ads, provider-side domain restrictions and severe buffering can still interrupt sync; verify on-device with a real YouTube and Vimeo title before release.
 
 ## Build and unit tests
 

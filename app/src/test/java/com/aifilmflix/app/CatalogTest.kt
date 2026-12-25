@@ -85,6 +85,42 @@ class CatalogTest {
         assertEquals(listOf("重生 · Rebirth"), film.genres)
     }
 
+    @Test fun parserReadsKhmerDubOnYoutubeAndVimeo() {
+        val json = """
+            {"source":"https://aifilmflix.com","films":[
+              {"id":"aifilmflix:demo","title":"Demo Film","creator":"Creator","platform":"youtube",
+               "videoId":"abcdefghijk","genres":["sci-fi"],
+               "thumbnail":"https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",
+               "sourceUrl":"https://www.youtube.com/watch?v=abcdefghijk",
+               "embedUrl":"https://www.youtube.com/embed/abcdefghijk?playsinline=1&rel=0",
+               "khmer":{"language":"km",
+                 "audioUrl":"https://seyhakk.github.io/nova-flix/khmer/youtube-abcdefghijk.wav",
+                 "subtitlesUrl":"https://seyhakk.github.io/nova-flix/khmer/youtube-abcdefghijk.km.vtt",
+                 "manifestUrl":"https://seyhakk.github.io/nova-flix/khmer/youtube-abcdefghijk.json",
+                 "durationMs":8958}}
+            ]}
+        """.trimIndent()
+        val film = parseCatalogFeed(json).films.single()
+        val khmer = film.khmer
+        assertNotNull(khmer)
+        assertEquals("km", khmer!!.language)
+        assertEquals("https://seyhakk.github.io/nova-flix/khmer/youtube-abcdefghijk.wav", khmer.audioUrl)
+        assertEquals(8958L, khmer.durationMs)
+        assertTrue(film.khmer!!.audioUrl.startsWith("https://"))
+    }
+
+    @Test fun parserIgnoresInsecureKhmerAudioUrl() {
+        val json = """
+            {"source":"test","films":[
+              {"title":"Demo","creator":"Creator","platform":"youtube","videoId":"abcdefghijk",
+               "genres":["sci-fi"],"sourceUrl":"https://www.youtube.com/watch?v=abcdefghijk",
+               "embedUrl":"https://www.youtube.com/embed/abcdefghijk",
+               "khmer":{"audioUrl":"http://insecure.example/audio.wav"}}
+            ]}
+        """.trimIndent()
+        assertNull(parseCatalogFeed(json).films.single().khmer)
+    }
+
     @Test fun parserReadsCardHtml() {
         val html = """
             <html><body><a class="card" href="/watch/dackalti" data-slug="dackalti"

@@ -62,6 +62,7 @@ Only public catalog HTML routes linked from the site navigation or public sitema
 - Respect takedown/correction requests: update the site source and ship a refreshed catalog or parser change.
 - Watch the size of the direct scrape (20k+ films); monitor cache parse time and memory on low-end devices.
 - Khmer dub audio/subtitles are generated server-side from a supplied transcript and published under `khmer/` on the `catalog` branch. The OpenRouter key exists only as the GitHub Actions secret `OPENROUTER_API_KEY`; it is never placed in the APK, repository files or generated manifests. Do not publish dub audio for a video unless the rights holder permits derivative audio; remove the corresponding `khmer/` files and index entry on a takedown request.
+- YouTube and Vimeo entries with `khmer.audioUrl` play through the local `player.html` wrapper: the provider player is muted and the Khmer track is synced natively, with an Original audio toggle. Bilibili remains on the official embed for now.
 
 ## Known limits
 

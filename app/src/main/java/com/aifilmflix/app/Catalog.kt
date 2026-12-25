@@ -6,6 +6,14 @@ import java.time.LocalDate
 
 internal enum class VideoProvider(val label: String) { YOUTUBE("YouTube"), VIMEO("Vimeo"), BILIBILI("Bilibili") }
 
+internal data class KhmerDub(
+    val audioUrl: String,
+    val subtitlesUrl: String? = null,
+    val manifestUrl: String? = null,
+    val durationMs: Long? = null,
+    val language: String = "km"
+)
+
 internal data class Film(
     val videoId: String,
     val title: String,
@@ -21,7 +29,8 @@ internal data class Film(
     val score: Double? = null,
     val views: Long? = null,
     val sourceUrlOverride: String? = null,
-    val embedUrlOverride: String? = null
+    val embedUrlOverride: String? = null,
+    val khmer: KhmerDub? = null
 ) {
     val bookmarkId = "${provider.name}:$videoId"
     val genre = genres.joinToString(" · ")
@@ -67,6 +76,15 @@ internal data class CatalogFeed(
                 put("description", film.description ?: JSONObject.NULL)
                 put("score", film.score ?: JSONObject.NULL)
                 put("views", film.views ?: JSONObject.NULL)
+                film.khmer?.let { khmer ->
+                    put("khmer", JSONObject().apply {
+                        put("language", khmer.language)
+                        put("audioUrl", khmer.audioUrl)
+                        khmer.subtitlesUrl?.let { put("subtitlesUrl", it) }
+                        khmer.manifestUrl?.let { put("manifestUrl", it) }
+                        khmer.durationMs?.let { put("durationMs", it) }
+                    })
+                }
             })
         }
         root.put("films", list)
@@ -99,6 +117,16 @@ internal fun parseCatalogFeed(json: String): CatalogFeed {
                 ?: if (provider == VideoProvider.YOUTUBE) {
                     "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
                 } else null
+            val khmer = item.optJSONObject("khmer")?.let { obj ->
+                val audio = obj.optString("audioUrl").takeIf { it.startsWith("https://") }
+                if (audio == null) null else KhmerDub(
+                    audioUrl = audio,
+                    subtitlesUrl = obj.optString("subtitlesUrl").takeIf { it.startsWith("https://") },
+                    manifestUrl = obj.optString("manifestUrl").takeIf { it.startsWith("https://") },
+                    durationMs = if (obj.isNull("durationMs")) null else obj.optLong("durationMs").takeIf { it > 0 },
+                    language = obj.optString("language").ifBlank { "km" }
+                )
+            }
             add(Film(
                 videoId = videoId,
                 title = title,
@@ -111,7 +139,8 @@ internal fun parseCatalogFeed(json: String): CatalogFeed {
                 score = if (item.isNull("score")) null else item.optDouble("score"),
                 views = if (item.isNull("views")) null else item.optLong("views"),
                 sourceUrlOverride = item.optString("sourceUrl").takeIf { it.isNotBlank() && it != "null" },
-                embedUrlOverride = item.optString("embedUrl").takeIf { it.isNotBlank() && it != "null" }
+                embedUrlOverride = item.optString("embedUrl").takeIf { it.isNotBlank() && it != "null" },
+                khmer = khmer
             ))
         }
     }.distinctBy { it.bookmarkId }
