@@ -383,7 +383,7 @@ async def run_stt(
             await socket.send(json.dumps({"audioChunk": {"content": base64.b64encode(chunk).decode("ascii")}}))
             chunks += 1
             # Feed at ~realtime; flooding the socket makes the server drop early audio.
-            await asyncio.sleep(chunk_ms / 1000 * 0.9)
+            await asyncio.sleep(chunk_ms / 1000 * 0.75)
         print(f"STT sent {chunks} audio chunks ({len(pcm)} bytes)", flush=True)
         # Direct docs: closeStream instead of endTurn after the same audio.
         await socket.send(json.dumps({"closeStream": {}}))
