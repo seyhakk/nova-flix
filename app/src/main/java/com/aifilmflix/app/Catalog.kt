@@ -89,9 +89,36 @@ internal data class CatalogFeed(
     val generatedAt: String?
 ) {
     val featured: Film? get() = films.firstOrNull()
-    val genres: List<String> get() = films.flatMap { it.genres }
-        .mapNotNull(::normalizeGenre).distinct().sorted()
+    val genres: List<String> by lazy {
+        films.flatMap { it.genres }.mapNotNull(::normalizeGenre).distinct().sorted()
+    }
+    internal val topRatedPicks: List<Film> by lazy { topRated(this, 20) }
+    internal val slideshowPicksCached: List<Film> by lazy { slideshowPicks(this) }
+    internal val recommendPicksCached: List<Film> by lazy { films.shuffled().take(200) }
+    internal val filmsById: Map<String, Film> by lazy { films.associateBy { it.bookmarkId } }
+    internal val episodesBySeries: Map<String, List<Film>> by lazy {
+        films.filter { it.provider in EPISODE_PROVIDERS }
+            .groupBy(::seriesCountKey)
+            .mapValues { (_, episodes) ->
+                episodes.sortedWith(
+                    compareBy<Film> { it.episodeNumber ?: Int.MAX_VALUE }.thenBy { it.title }
+                )
+            }
+    }
+    internal val episodeCounts: Map<String, Int> by lazy {
+        episodesBySeries.mapValues { (_, episodes) -> episodes.size }
+    }
     val discoverable: List<Film> get() = films
+
+    internal fun warm() {
+        genres
+        topRatedPicks
+        slideshowPicksCached
+        recommendPicksCached
+        filmsById
+        episodesBySeries
+        episodeCounts
+    }
 
     internal fun toJson(): String {
         val root = JSONObject()
@@ -183,7 +210,9 @@ internal fun parseCatalogFeed(json: String): CatalogFeed {
             ))
         }
     }.distinctBy { it.bookmarkId }
-    return CatalogFeed(films, root.optString("source"), root.optString("generatedAt").takeIf { it.isNotBlank() })
+    val feed = CatalogFeed(films, root.optString("source"), root.optString("generatedAt").takeIf { it.isNotBlank() })
+    feed.warm()
+    return feed
 }
 
 internal val seedCatalog = CatalogFeed(
@@ -338,10 +367,7 @@ internal val Film.episodeDisplayTitle: String
 
 internal fun cliffEpisodes(catalog: CatalogFeed, film: Film): List<Film> {
     if (film.provider !in EPISODE_PROVIDERS) return listOf(film)
-    val key = film.seriesKey
-    return catalog.films
-        .filter { it.provider == film.provider && it.seriesKey == key }
-        .sortedWith(compareBy<Film> { it.episodeNumber ?: Int.MAX_VALUE }.thenBy { it.title })
+    return catalog.episodesBySeries[seriesCountKey(film)] ?: listOf(film)
 }
 
 internal fun collapseSeriesEpisodes(films: List<Film>): List<Film> {
@@ -368,8 +394,7 @@ internal fun collapseSeriesEpisodes(films: List<Film>): List<Film> {
 
 internal fun seriesEpisodeCount(catalog: CatalogFeed, film: Film): Int {
     if (film.provider !in EPISODE_PROVIDERS) return 1
-    val key = film.seriesKey
-    return catalog.films.count { it.provider == film.provider && it.seriesKey == key }
+    return catalog.episodeCounts[seriesCountKey(film)] ?: 1
 }
 
 private fun seriesPicks(catalog: CatalogFeed, provider: VideoProvider, limit: Int): List<Film> {

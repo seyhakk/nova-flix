@@ -33,11 +33,12 @@ internal fun continueWatching(
     catalog: CatalogFeed,
     progress: Map<String, PlaybackProgress>,
     limit: Int = 12
-): List<Film> = catalog.films
-    .mapNotNull { film -> progress[film.bookmarkId]?.let { film to it } }
-    .sortedByDescending { it.second.updatedAt }
+): List<Film> = progress.entries
+    .sortedByDescending { it.value.updatedAt }
+    .asSequence()
+    .mapNotNull { (bookmarkId, _) -> catalog.filmsById[bookmarkId] }
     .take(limit)
-    .map { it.first }
+    .toList()
 
 internal fun encodePlaybackProgress(progress: Map<String, PlaybackProgress>): String {
     val root = JSONObject()

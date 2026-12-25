@@ -27,6 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
@@ -43,8 +45,14 @@ internal fun FilmDetailScreen(
     onBrowseGenre: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val episodes = remember(catalog, film.bookmarkId) { cliffEpisodes(catalog, film) }
-    val similar = remember(catalog, film.bookmarkId) { similarFilms(catalog, film) }
+    val episodes = remember(catalog.films, film.bookmarkId) { cliffEpisodes(catalog, film) }
+    val similar by produceState(
+        initialValue = emptyList<Film>(),
+        catalog.films,
+        film.bookmarkId
+    ) {
+        value = withContext(Dispatchers.Default) { similarFilms(catalog, film) }
+    }
     BackHandler(onBack = onBack)
 
     LazyColumn(

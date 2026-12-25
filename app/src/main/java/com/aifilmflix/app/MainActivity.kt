@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -111,10 +112,8 @@ private fun NovaFlixApp() {
     var genre by rememberSaveable { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf(decodePlaybackProgress(prefs.getString("playback_progress", null))) }
     val screens = rememberSaveableStateHolder()
-    val selected = feed.films.find { it.bookmarkId == selectedId }
-        ?: seedCatalog.films.find { it.bookmarkId == selectedId }
-    val playing = feed.films.find { it.bookmarkId == playingId }
-        ?: seedCatalog.films.find { it.bookmarkId == playingId }
+    val selected = selectedId?.let { feed.filmsById[it] ?: seedCatalog.filmsById[it] }
+    val playing = playingId?.let { feed.filmsById[it] ?: seedCatalog.filmsById[it] }
 
     fun toggle(film: Film) {
         saved = toggleBookmark(saved, film)
@@ -215,9 +214,9 @@ private fun HomeScreen(
     play: (Film) -> Unit,
     browse: (String?) -> Unit
 ) {
-    val slideshow = remember(feed.films) { slideshowPicks(feed) }
+    val slideshow = feed.slideshowPicksCached
     val continueRow = continueWatching(feed, progress)
-    val ratedRow = remember(feed.films) { topRated(feed, 20) }
+    val ratedRow = feed.topRatedPicks
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp)) {
         item {
@@ -475,8 +474,10 @@ internal fun FilmCard(
 private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -> Unit, genre: String?, onGenre: (String?) -> Unit,
                            saved: Set<String>, toggle: (Film) -> Unit, watch: (Film) -> Unit) {
     val options = remember(feed.genres) { listOf<String?>(null) + feed.genres }
-    val resultsByGenre = remember(feed.films, feed.genres, query) { discoverByGenre(feed, query) }
-    val episodeCounts = remember(feed.films) { seriesEpisodeCounts(feed) }
+    val resultsByGenre by produceState<Map<String?, List<Film>>?>(initialValue = null, feed.films, query) {
+        value = withContext(Dispatchers.Default) { discoverByGenre(feed, query) }
+    }
+    val episodeCounts = feed.episodeCounts
     val selectedPage = options.indexOf(genre).let { if (it >= 0) it else 0 }
     val pager = rememberPagerState(initialPage = selectedPage, pageCount = { options.size })
     val chipState = rememberLazyListState()
@@ -551,8 +552,12 @@ private fun DiscoverScreen(feed: CatalogFeed, query: String, onQuery: (String) -
             key = { page -> options.getOrNull(page) ?: "all" }
         ) { page ->
             val pageGenre = options.getOrNull(page)
-            val results = resultsByGenre[pageGenre].orEmpty()
-            if (results.isEmpty()) {
+            val results = resultsByGenre?.get(pageGenre)
+            if (results == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = NovaColors.primary)
+                }
+            } else if (results.isEmpty()) {
                 EmptyState("No matching films", "Clear search and filters") { onQuery(""); onGenre(null) }
             } else {
                 LazyVerticalStaggeredGrid(
@@ -650,7 +655,7 @@ private fun RecommendScreen(
     openDetails: (Film) -> Unit,
     play: (Film) -> Unit
 ) {
-    val films = remember(feed.films) { feed.films.shuffled().take(200) }
+    val films = feed.recommendPicksCached
     if (films.isEmpty()) {
         EmptyState("No recommendations yet", "Refresh catalog", {})
         return
