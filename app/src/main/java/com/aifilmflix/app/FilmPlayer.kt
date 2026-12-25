@@ -216,6 +216,8 @@ private fun OfficialPlayer(
     val supportsDub = film.khmer != null
     if (film.provider == VideoProvider.JY987) {
         Jy987Player(film)
+    } else if (film.provider == VideoProvider.CLIFF && !supportsDub) {
+        CliffPlayer(film)
     } else if (supportsDub) {
         DubbedPlayer(film, useKhmer, startPositionMs, onProgress, onKhmerFailed)
     } else {

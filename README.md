@@ -8,18 +8,18 @@ Native Kotlin/Jetpack Compose film discovery app, Android 8.0 (API 26) and later
 - Detail: backdrop hero, provider and Khmer badges, title/channel/score/views, synopsis, local playback progress, Watch/Save actions, CLIFF episode list, external provider link and “More like this”.
 - Discover: search by title, channel or genre and combine with a genre filter. Saved and Discover use adaptive grids. Cards show provider and Khmer-dub badges.
 - Saved: local SharedPreferences bookmarks keyed by provider and video ID, including migration of the old title-based entries. No video download or offline playback.
-- Player: video-only full-screen WebView with centered aspect-fit video, a minimal overlay back button and an optional Khmer/Original audio toggle. Provider page chrome is removed; CLIFF's watch page is isolated to `.cliff-player` with injected `cliff_clean.js`, and Vimeo embeds force hidden title/byline/portrait/badge/logo with `controls=1`. WebView fullscreen callbacks, page-load retry and local resume progress for Khmer-dub playback are retained. The app supplies its Android application ID as the HTTPS Referer for direct embeds. See [YouTube embedded player identification](https://developers.google.com/youtube/terms/required-minimum-functionality).
+- Player: video-only full-screen player with a minimal overlay back button and an optional Khmer/Original audio toggle. JY987 and CLIFF episodes resolve their signed HLS stream and play natively with Media3 ExoPlayer (no site chrome or custom WebView controls); YouTube, Vimeo and Khmer-dubbed CLIFF entries use the WebView. CLIFF's watch page is isolated to `.cliff-player` with injected `cliff_clean.js`, and Vimeo embeds force hidden title/byline/portrait/badge/logo with `controls=1`. WebView fullscreen callbacks, page-load retry and local resume progress for Khmer-dub playback are retained. The app supplies its Android application ID as the HTTPS Referer for direct embeds. See [YouTube embedded player identification](https://developers.google.com/youtube/terms/required-minimum-functionality).
 
 ## Scraped catalog pipeline
 
 The app no longer scrapes the site from the device. A GitHub Action refreshes the catalog centrally and publishes a static feed; the APK only downloads that feed.
 
-- `.github/workflows/update-catalog.yml` scrapes `/features`, `/new`, `/shorts`, and `/series` every 6 hours at :17 UTC, runs `scraper/filter.py` to remove Indian-language/regional films, documentaries, music, trailers/tutorials and other non-AI-film entries, merges with `scraper/merge.py`, validates the result, and force-pushes a single-commit `catalog` branch.
+- `.github/workflows/update-catalog.yml` scrapes `/features`, `/new`, `/shorts`, and `/series` every 6 hours at :17 UTC, runs `scraper/filter.py` to remove Indian-language/regional films, documentaries, music, trailers/tutorials and other non-AI-film entries, runs `scraper/filter_youtube.py` to drop YouTube videos whose oEmbed check reports age/embed restriction or removal, merges with `scraper/merge.py`, validates the result, and force-pushes a single-commit `catalog` branch.
 - GitHub Pages serves the feed at `https://seyhakk.github.io/nova-flix/catalog.json`.
 - `CatalogRepository.kt` fetches the feed with `If-None-Match` / `If-Modified-Since`, caches the JSON in `files/catalog_cache.json`, and auto-refreshes on launch only when the cache is missing or older than 24 hours. Manual refresh lives in Profile. On a 304 it just updates the timestamp.
 - The seed catalog remains as an offline fallback if a fetch fails with no cache.
 - It does **not** download video files or extract protected media. Playback uses the official YouTube and Vimeo embeds and the CLIFF watch page.
-- `scraper/scrape_cliff.py` reads CLIFF's public catalog (`https://watchcliff.com/api/catalog?locale=en` and `/api/works/<slug>?locale=en`) and adds free, non-adult, non-teaser episodes. Paid, unreleased and adult-verification episodes are skipped, and BL works are capped at 5 (`--max-bl-works`) because most of CLIFF's free catalog is BL.
+- `scraper/scrape_cliff.py` reads CLIFF's public catalog (`https://watchcliff.com/api/catalog?locale=en` and `/api/works/<slug>?locale=en`) and adds free, non-adult, non-teaser episodes. Paid, unreleased and adult-verification episodes are skipped, and BL works are capped at 5 (`--max-bl-works`) because most of CLIFF's free catalog is BL. At playback time the app POSTs `{}` to `https://watchcliff.com/api/episodes/<episodeId>/playback?locale=en` and gives the signed Mux HLS URL to Media3 ExoPlayer.
 - `scraper/scrape_jy987.py` reads jy987.com category pages with `state=completed` and verifies the detail-page `状态：已完结` before adding a work. Ongoing cards (`更新至...集`) are skipped. By default it takes the top 5 completed works from each non-borderline category (`--max-works-per-category`) and expands every episode; `cabian` is excluded unless passed explicitly.
 - JY987 episode playback uses the site's public `/embed?episode=第-N-集` iframe (single-episode works use `/embed` without the query). The Android player resolves the ABPlayer `url` parameter from that embed page and plays the provider's HLS/MP4 stream natively with Media3 ExoPlayer, avoiding Android WebView's black-video compositing issue.
 - `HtmlCatalogParser.kt` remains for parser parity/tests only; the release flow does not hit the site from the APK.
@@ -29,7 +29,8 @@ Optional server-side scrapers (standard-library Python) produce a full snapshot 
 ```powershell
 python -I scraper\scrape.py --output scraper\catalog.json
 python -I scraper\filter.py scraper\catalog.json --output scraper\filtered.json --report
-python -I scraper\merge.py scraper\filtered.json --output merged.json
+python -I scraper\filter_youtube.py scraper\filtered.json --output scraper\filtered-youtube.json --report
+python -I scraper\merge.py scraper\filtered-youtube.json --output merged.json
 ```
 
 The latest snapshot contains 15,928 AI movies/videos: 13,510 YouTube, 630 Vimeo, 28 CLIFF episode entries (5 BL works plus all non-BL CLIFF works) and 1,760 completed JY987 episodes from 40 works, filtered from 20,546 raw AI Film Flix entries plus CLIFF's free catalog and JY987's completed catalog.

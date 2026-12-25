@@ -117,7 +117,7 @@ internal fun Jy987Player(film: Film) {
 }
 
 @Composable
-private fun NativeHlsPlayer(url: String, attempt: Int, onRetry: () -> Unit) {
+internal fun NativeHlsPlayer(url: String, attempt: Int, onRetry: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var playbackError by remember(url, attempt) { mutableStateOf<String?>(null) }

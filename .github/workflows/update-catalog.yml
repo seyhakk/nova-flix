@@ -40,8 +40,11 @@ jobs:
       - name: Filter catalog to AI movies and videos
         run: python -I scraper/filter.py catalog.json --output filtered.json --report
 
+      - name: Drop age-restricted or unavailable YouTube videos
+        run: python -I scraper/filter_youtube.py filtered.json --output filtered-youtube.json --report
+
       - name: Merge catalog sources
-        run: python -I scraper/merge.py filtered.json cliff.json jy987.json --output merged.json
+        run: python -I scraper/merge.py filtered-youtube.json cliff.json jy987.json --output merged.json
 
       - name: Apply published Khmer dubs
         run: |
