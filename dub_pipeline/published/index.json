@@ -1,0 +1,13 @@
+{
+  "dubs": {
+    "jy987:402272694071-ep01": {
+      "language": "km",
+      "audioUrl": "https://seyhakk.github.io/nova-flix/khmer/jy987-402272694071-ep01-km.m4a",
+      "subtitlesUrl": "https://seyhakk.github.io/nova-flix/khmer/jy987-402272694071-ep01-km.vtt",
+      "manifestUrl": "https://seyhakk.github.io/nova-flix/khmer/jy987-402272694071-ep01-km.json",
+      "durationMs": 108050,
+      "version": 1,
+      "provider": "VoxCPM2 Khmer"
+    }
+  }
+}

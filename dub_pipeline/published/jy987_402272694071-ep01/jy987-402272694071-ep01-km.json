@@ -1,0 +1,332 @@
+{
+  "ttsProvider": "VoxCPM2 Khmer",
+  "model": "ravuthz/VoxCPM2-khmer",
+  "inferenceTimesteps": 10,
+  "sampleRate": 48000,
+  "cueTimings": [
+    {
+      "index": 1,
+      "startMs": 6750,
+      "endMs": 7250,
+      "speaker": "leader",
+      "source": "站住",
+      "text": "ឈប់សិន!",
+      "generatedSamples": 61440
+    },
+    {
+      "index": 2,
+      "startMs": 8500,
+      "endMs": 9000,
+      "speaker": "leader",
+      "source": "站住",
+      "text": "ឈប់សិន!",
+      "generatedSamples": 69120
+    },
+    {
+      "index": 3,
+      "startMs": 20250,
+      "endMs": 25250,
+      "speaker": "leader",
+      "source": "你小子，可真能跑，有种你再跑个试试",
+      "text": "អាឯងរត់លឿនមែន! បើហ៊ាន សាករត់ទៀតមើល!",
+      "generatedSamples": 115200
+    },
+    {
+      "index": 4,
+      "startMs": 26250,
+      "endMs": 27000,
+      "speaker": "protagonist",
+      "source": "不跑了不跑了",
+      "text": "ឈប់រត់ហើយ! ឈប់ហើយ!",
+      "generatedSamples": 58080
+    },
+    {
+      "index": 5,
+      "startMs": 27500,
+      "endMs": 31000,
+      "speaker": "protagonist",
+      "source": "哥们我实在跑不动了，要杀要剐，随你们吧",
+      "text": "បងៗ ខ្ញុំរត់លែងរួចហើយ។ ចង់ធ្វើអ្វី ក៏ធ្វើទៅ!",
+      "generatedSamples": 168960
+    },
+    {
+      "index": 6,
+      "startMs": 31250,
+      "endMs": 31750,
+      "speaker": "protagonist",
+      "source": "哎呀",
+      "text": "អូយ!",
+      "generatedSamples": 61440
+    },
+    {
+      "index": 7,
+      "startMs": 36250,
+      "endMs": 39500,
+      "speaker": "protagonist",
+      "source": "人家穿越，不是荒淫太子，就是假太监",
+      "text": "អ្នកដទៃឆ្លងពេលវេលា គេក្លាយជាព្រះអង្គម្ចាស់ ឬក៏ជា អឺនុង​​ គ្លែងក្លាយ? ។",
+      "generatedSamples": 178080
+    },
+    {
+      "index": 8,
+      "startMs": 40000,
+      "endMs": 41000,
+      "speaker": "protagonist",
+      "source": "到我这可好",
+      "text": "តែខ្ញុំវិញ...",
+      "generatedSamples": 70080
+    },
+    {
+      "index": 9,
+      "startMs": 41500,
+      "endMs": 44750,
+      "speaker": "protagonist",
+      "source": "平头老百姓开局不算，啥都还没干上",
+      "text": "ខ្ញុំគ្រាន់តែជាមនុស្សធម្មតា មិនទាន់បានធ្វើអ្វីផង",
+      "generatedSamples": 166080
+    },
+    {
+      "index": 10,
+      "startMs": 45000,
+      "endMs": 46500,
+      "speaker": "protagonist",
+      "source": "上来转角就遇劫匪",
+      "text": "ទើបតែចាប់ផ្តើម ក៏ជួបចោរប្លន់ត្រង់ជ្រុងផ្លូវទៅហើយ។",
+      "generatedSamples": 153600
+    },
+    {
+      "index": 11,
+      "startMs": 48250,
+      "endMs": 50750,
+      "speaker": "protagonist",
+      "source": "这样的越，不穿也罢",
+      "text": "បើឆ្លងពេលវេលាបែបនេះ អត់ឆ្លងក៏ ល្អជាង។",
+      "generatedSamples": 166080
+    },
+    {
+      "index": 12,
+      "startMs": 51750,
+      "endMs": 52000,
+      "speaker": "second_bandit",
+      "source": "大哥",
+      "text": "បងធំ!",
+      "generatedSamples": 34080
+    },
+    {
+      "index": 13,
+      "startMs": 52500,
+      "endMs": 53750,
+      "speaker": "second_bandit",
+      "source": "好像没啥值钱的玩意",
+      "text": "មើលទៅគ្មានរបស់មានតម្លៃទេ។",
+      "generatedSamples": 61440
+    },
+    {
+      "index": 14,
+      "startMs": 54000,
+      "endMs": 54500,
+      "speaker": "leader",
+      "source": "说啥",
+      "text": "ថាម៉េច?",
+      "generatedSamples": 53760
+    },
+    {
+      "index": 15,
+      "startMs": 55250,
+      "endMs": 55500,
+      "speaker": "second_bandit",
+      "source": "再找找",
+      "text": "រកមើលទៀតសិន។",
+      "generatedSamples": 53760
+    },
+    {
+      "index": 16,
+      "startMs": 58000,
+      "endMs": 58500,
+      "speaker": "leader",
+      "source": "我问你",
+      "text": "យើងសួរឯង។",
+      "generatedSamples": 34080
+    },
+    {
+      "index": 17,
+      "startMs": 58750,
+      "endMs": 60250,
+      "speaker": "leader",
+      "source": "没钱你在这，跑这么快干啥",
+      "text": "អត់លុយផង រត់លឿនម្ល៉េះ?",
+      "generatedSamples": 94080
+    },
+    {
+      "index": 18,
+      "startMs": 60750,
+      "endMs": 61500,
+      "speaker": "protagonist",
+      "source": "废话",
+      "text": "សួរអីចម្លែក!",
+      "generatedSamples": 46080
+    },
+    {
+      "index": 19,
+      "startMs": 61750,
+      "endMs": 65000,
+      "speaker": "protagonist",
+      "source": "你被一群拿着刀的人，在屁股后面追一个，试试看啊",
+      "text": "បើឯងត្រូវគេកាន់ដាវរត់ដេញតាមពីក្រោយ ហើយមិនរត់!",
+      "generatedSamples": 122880
+    },
+    {
+      "index": 20,
+      "startMs": 66250,
+      "endMs": 66750,
+      "speaker": "second_bandit",
+      "source": "大哥",
+      "text": "បងធំ!",
+      "generatedSamples": 46080
+    },
+    {
+      "index": 21,
+      "startMs": 67250,
+      "endMs": 67500,
+      "speaker": "second_bandit",
+      "source": "快看",
+      "text": "មើលនោះ!",
+      "generatedSamples": 46080
+    },
+    {
+      "index": 22,
+      "startMs": 68250,
+      "endMs": 69250,
+      "speaker": "leader",
+      "source": "这他娘有啥好看的",
+      "text": "មានអីគួរមើល?",
+      "generatedSamples": 92160
+    },
+    {
+      "index": 23,
+      "startMs": 73250,
+      "endMs": 73750,
+      "speaker": "second_bandit",
+      "source": "大哥",
+      "text": "បងធំ!",
+      "generatedSamples": 38400
+    },
+    {
+      "index": 24,
+      "startMs": 74250,
+      "endMs": 77500,
+      "speaker": "second_bandit",
+      "source": "虽然说，这个小子，是个芝麻绿豆，大点的小县令",
+      "text": "អាឯងនេះ គ្រាន់តែជាចៅហ្វាយស្រុកតូចម្នាក់ប៉ុណ្ណោះ។",
+      "generatedSamples": 115200
+    },
+    {
+      "index": 25,
+      "startMs": 78000,
+      "endMs": 81500,
+      "speaker": "second_bandit",
+      "source": "但却是女帝亲封的呀，这里面的意义，不同凡响啊",
+      "text": "ប៉ុន្តែគាត់ត្រូវបានព្រះមហាក្សត្រីតែងតាំងផ្ទាល់។ នេះមិនមែនរឿងធម្មតាទេ។",
+      "generatedSamples": 178080
+    },
+    {
+      "index": 26,
+      "startMs": 81750,
+      "endMs": 84750,
+      "speaker": "second_bandit",
+      "source": "如果，我们把他给杀了，恐怕",
+      "text": "បើយើងសម្លាប់គាត់ ប្រហែលជាមានបញ្ហាធំ។",
+      "generatedSamples": 84480
+    },
+    {
+      "index": 27,
+      "startMs": 91250,
+      "endMs": 91500,
+      "speaker": "leader",
+      "source": "小子",
+      "text": "ឯង!",
+      "generatedSamples": 34080
+    },
+    {
+      "index": 28,
+      "startMs": 92000,
+      "endMs": 92250,
+      "speaker": "leader",
+      "source": "我问你",
+      "text": "យើងសួរឯង។",
+      "generatedSamples": 58080
+    },
+    {
+      "index": 29,
+      "startMs": 93250,
+      "endMs": 95750,
+      "speaker": "leader",
+      "source": "身上可还有些碎银两，行李不是在你那吗",
+      "text": "នៅខ្លួនមានប្រាក់សល់ទេ? ឥវ៉ាន់មិននៅជាមួយឯងទេឬ?",
+      "generatedSamples": 130560
+    },
+    {
+      "index": 30,
+      "startMs": 96250,
+      "endMs": 97000,
+      "speaker": "protagonist",
+      "source": "你不会自己看",
+      "text": "ឯងមិនចេះមើលខ្លួនឯងទេឬ?",
+      "generatedSamples": 92160
+    },
+    {
+      "index": 31,
+      "startMs": 98750,
+      "endMs": 99000,
+      "speaker": "leader",
+      "source": "罢了",
+      "text": "បានហើយ!",
+      "generatedSamples": 46080
+    },
+    {
+      "index": 32,
+      "startMs": 99750,
+      "endMs": 100500,
+      "speaker": "leader",
+      "source": "瞧你这副鸟样子",
+      "text": "មើលមុខឯងទៅ គួរឱ្យអាណិតណាស់។",
+      "generatedSamples": 58080
+    },
+    {
+      "index": 33,
+      "startMs": 101000,
+      "endMs": 102250,
+      "speaker": "leader",
+      "source": "多半也是个穷鬼",
+      "text": "មើលទៅអ្នកក្រម្នាក់ទៀតហើយ។",
+      "generatedSamples": 94080
+    },
+    {
+      "index": 34,
+      "startMs": 103000,
+      "endMs": 103500,
+      "speaker": "leader",
+      "source": "既然如此",
+      "text": "បើអ៊ីចឹង...",
+      "generatedSamples": 58080
+    },
+    {
+      "index": 35,
+      "startMs": 104250,
+      "endMs": 104750,
+      "speaker": "leader",
+      "source": "那你就滚吧",
+      "text": "អ៊ីចឹង ចេញទៅ!",
+      "generatedSamples": 46080
+    },
+    {
+      "index": 36,
+      "startMs": 105250,
+      "endMs": 105750,
+      "speaker": "protagonist",
+      "source": "啥",
+      "text": "អី?",
+      "generatedSamples": 53760
+    }
+  ]
+}
