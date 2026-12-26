@@ -1,25 +1,13 @@
 {
-  "generatedAt": "2026-12-25T02:47:39.126536+00:00",
   "dubs": {
-    "cliff:024d2bbd-1f44-49ea-abda-1411cd6a5bbb": {
-      "key": "cliff:024d2bbd-1f44-49ea-abda-1411cd6a5bbb",
-      "platform": "cliff",
-      "videoId": "024d2bbd-1f44-49ea-abda-1411cd6a5bbb",
-      "title": "Stalemate — EP.04",
+    "jy987:402272694071-ep01": {
       "language": "km",
-      "generatedAt": "2026-12-25T02:47:39.126536+00:00",
-      "cueCount": 112,
-      "durationMs": 621935,
-      "translationModel": "meta-llama/llama-3.3-70b-instruct",
-      "ttsModelsUsed": [
-        "fish-audio/s3-pro:free",
-        "fish-audio/s2.1-pro-free:free"
-      ],
-      "sampleRate": 44100,
-      "channels": 1,
-      "audioUrl": "https://seyhakk.github.io/nova-flix/khmer/cliff-024d2bbd-1f44-49ea-abda-1411cd6a5bbb.wav",
-      "subtitlesUrl": "https://seyhakk.github.io/nova-flix/khmer/cliff-024d2bbd-1f44-49ea-abda-1411cd6a5bbb.km.vtt",
-      "manifestUrl": "https://seyhakk.github.io/nova-flix/khmer/cliff-024d2bbd-1f44-49ea-abda-1411cd6a5bbb.json"
+      "audioUrl": "https://seyhakk.github.io/nova-flix/khmer/jy987-402272694071-ep01-km.m4a",
+      "subtitlesUrl": "https://seyhakk.github.io/nova-flix/khmer/jy987-402272694071-ep01-km.vtt",
+      "manifestUrl": "https://seyhakk.github.io/nova-flix/khmer/jy987-402272694071-ep01-km.json",
+      "durationMs": 108050,
+      "version": 1,
+      "provider": "VoxCPM2 Khmer"
     }
   }
 }
