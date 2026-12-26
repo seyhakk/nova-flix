@@ -80,7 +80,7 @@ jobs:
           cp ../final.json catalog.json
           if [ -d ../dub_pipeline/published ]; then
             mkdir -p khmer
-            find ../dub_pipeline/published -maxdepth 1 -type f ! -name index.json -exec cp {} khmer/ \;
+            find ../dub_pipeline/published -type f ! -name index.json -exec cp {} khmer/ \;
             cp ../dub_pipeline/published/index.json khmer/index.json
           fi
           git add -A
