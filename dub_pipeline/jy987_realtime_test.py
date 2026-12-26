@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import re
@@ -29,6 +30,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+from ocr_subtitles import extract_ocr_cues, merge_sentences  # noqa: E402
 from khmer_dub import (  # noqa: E402
     Cue,
     DEFAULT_TRANSLATE_MODEL,
@@ -255,12 +257,12 @@ def mix_dubbed_track(
     """Mix the preserved music/SFX bed with centered Khmer dialogue."""
     ffmpeg = find_ffmpeg(ffmpeg_hint)
     filter_graph = (
-        "[0:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=0.9,"
-        "compand=attacks=0:points=-70/-80|-45/-45|-20/-20|0/-20[bg];"
+        "[0:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=1.0[bg];"
         "[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=mono,"
-        "pan=stereo|c0=c0|c1=c0,volume=1.15,asplit=2[dub][sc];"
+        "pan=stereo|c0=c0|c1=c0,volume=1.0,apad,asplit=2[dub][sc];"
         "[bg][sc]sidechaincompress=threshold=0.025:ratio=8:attack=15:release=280[ducked];"
-        "[ducked][dub]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[out]"
+        "[ducked][dub]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+        "alimiter=limit=0.9[out]"
     )
     subprocess.run(
         [
@@ -786,22 +788,43 @@ async def run_microsoft_edge_tts(
     ffmpeg = find_ffmpeg(ffmpeg_hint)
     cues_dir = out_dir / "tts_cues"
     cues_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir = out_dir / "tts_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
     pcm_chunks: list[bytes] = []
     used_rates: list[str] = []
 
+    def cache_key(text: str, cue_rate: str) -> str:
+        digest = hashlib.sha1(f"{voice_id}|{cue_rate}|{text}".encode("utf-8")).hexdigest()[:16]
+        return digest
+
     async def synth(text: str, cue_rate: str, index: int) -> bytes:
+        digest = cache_key(text, cue_rate)
+        pcm_path = cache_dir / f"{digest}.pcm"
         mp3_path = cues_dir / f"cue_{index + 1:03d}.mp3"
-        pcm_path = cues_dir / f"cue_{index + 1:03d}.pcm"
-        for attempt in range(3):
+        if pcm_path.exists() and pcm_path.stat().st_size > 1000:
+            pcm = pcm_path.read_bytes()
+            if len(pcm) % 2:
+                pcm = pcm[:-1]
+            return trim_silence_pcm(pcm, sample_rate)
+        last_error: Exception | None = None
+        for attempt in range(6):
+            tmp_mp3 = cache_dir / f"{digest}.part.mp3"
             communicate = edge_tts.Communicate(text, voice_id, rate=cue_rate)
             try:
-                await communicate.save(str(mp3_path))
+                await communicate.save(str(tmp_mp3))
+                if not tmp_mp3.exists() or tmp_mp3.stat().st_size < 500:
+                    raise RuntimeError("Edge TTS returned empty audio")
                 break
-            except Exception:
-                if attempt < 2:
-                    await asyncio.sleep(1.0)
+            except Exception as exc:  # noqa: BLE001 - transient Edge websocket errors
+                last_error = exc
+                if attempt < 5:
+                    await asyncio.sleep(min(2.0 * (attempt + 1), 12.0))
                     continue
-                raise
+                raise RuntimeError(f"Edge TTS failed after retries: {exc}") from exc
+        else:  # pragma: no cover - loop always breaks or raises
+            raise RuntimeError(f"Edge TTS failed: {last_error}")
+        tmp_mp3.replace(mp3_path)
+        tmp_pcm = cache_dir / f"{digest}.part.pcm"
         subprocess.run(
             [
                 ffmpeg,
@@ -819,13 +842,18 @@ async def run_microsoft_edge_tts(
                 str(sample_rate),
                 "-ac",
                 "1",
-                str(pcm_path),
+                str(tmp_pcm),
             ],
             check=True,
         )
-        pcm = pcm_path.read_bytes()
+        pcm = tmp_pcm.read_bytes()
         if len(pcm) % 2:
             pcm = pcm[:-1]
+        pcm_path.write_bytes(pcm)
+        try:
+            tmp_pcm.unlink()
+        except OSError:
+            pass
         return trim_silence_pcm(pcm, sample_rate)
 
     for index, cue in enumerate(cues):
@@ -845,7 +873,11 @@ async def run_microsoft_edge_tts(
                 candidate_rate = f"+{pct}%"
                 if candidate_rate == best_rate:
                     continue
-                candidate = await synth(text, candidate_rate, index)
+                try:
+                    candidate = await synth(text, candidate_rate, index)
+                except Exception as exc:  # noqa: BLE001 - keep the audio we already have
+                    print(f"  speed-up to {candidate_rate} failed: {exc}", flush=True)
+                    continue
                 candidate_duration = pcm_duration_ms(candidate, sample_rate)
                 if candidate_duration < duration:
                     best_pcm, best_rate, duration = candidate, candidate_rate, candidate_duration
@@ -887,27 +919,52 @@ async def async_main(args: argparse.Namespace) -> int:
     if args.prepare_only:
         return 0
 
-    events = await run_stt(
-        audio16k,
-        key,
-        model=args.stt_model,
-        language=args.stt_language,
-        out_dir=out_dir,
-    )
-    transcript, words = collect_transcript(events)
-    (out_dir / "transcript_zh.txt").write_text(transcript, encoding="utf-8")
-    (out_dir / "words.json").write_text(
-        json.dumps(words, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
-    _print(f"Transcript: {transcript!r}")
-    print(f"Words: {len(words)}", flush=True)
-
-    cues = build_cues(words, total_ms)
-    if not cues:
-        if transcript:
-            cues = [Cue(index=1, start_ms=0, end_ms=min(total_ms, 8000), text=transcript)]
+    if args.cues_from == "ocr":
+        if args.ocr_cues_file:
+            print(f"[ocr] reusing cues from {args.ocr_cues_file}", flush=True)
+            ocr_cues = json.loads(Path(args.ocr_cues_file).read_text(encoding="utf-8"))
         else:
-            raise RuntimeError("STT returned no transcript")
+            print("[ocr] reading burned-in Chinese subtitles", flush=True)
+            runs = extract_ocr_cues(
+                str(local_playlist),
+                find_ffmpeg(args.ffmpeg),
+                ocr_fps=args.ocr_fps,
+            )
+            (out_dir / "ocr_runs.json").write_text(
+                json.dumps(runs, ensure_ascii=False, indent=1), encoding="utf-8"
+            )
+            ocr_cues = merge_sentences(runs)
+        (out_dir / "ocr_cues.json").write_text(
+            json.dumps(ocr_cues, ensure_ascii=False, indent=1), encoding="utf-8"
+        )
+        transcript = "\n".join(cue["text"] for cue in ocr_cues)
+        (out_dir / "transcript_zh.txt").write_text(transcript, encoding="utf-8")
+        cues = [
+            Cue(index=i, start_ms=item["startMs"], end_ms=item["endMs"], text=item["text"])
+            for i, item in enumerate(ocr_cues, 1)
+        ]
+    else:
+        events = await run_stt(
+            audio16k,
+            key,
+            model=args.stt_model,
+            language=args.stt_language,
+            out_dir=out_dir,
+        )
+        transcript, words = collect_transcript(events)
+        (out_dir / "transcript_zh.txt").write_text(transcript, encoding="utf-8")
+        (out_dir / "words.json").write_text(
+            json.dumps(words, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        _print(f"Transcript: {transcript!r}")
+        print(f"Words: {len(words)}", flush=True)
+
+        cues = build_cues(words, total_ms)
+        if not cues:
+            if transcript:
+                cues = [Cue(index=1, start_ms=0, end_ms=min(total_ms, 8000), text=transcript)]
+            else:
+                raise RuntimeError("STT returned no transcript")
     if args.max_cues:
         cues = cues[: args.max_cues]
     (out_dir / "source_zh.vtt").write_text(build_vtt(cues), encoding="utf-8")
@@ -981,7 +1038,8 @@ async def async_main(args: argparse.Namespace) -> int:
         "videoId": args.video_id,
         "embedUrl": args.embed_url,
         "language": "km",
-        "sttModel": args.stt_model,
+        "cueSource": args.cues_from,
+        "sttModel": args.stt_model if args.cues_from == "stt" else "ocr-subtitles",
         "ttsProvider": args.tts_provider,
         "ttsModel": "microsoft-edge-tts" if args.tts_provider == "edge" else args.tts_model,
         "voiceId": args.voice_id,
@@ -1025,6 +1083,18 @@ def main() -> int:
     parser.add_argument("--embed-url", required=True)
     parser.add_argument("--video-id", default="402272694071-ep01")
     parser.add_argument("--out-dir", type=Path, default=Path("out_jy"))
+    parser.add_argument(
+        "--cues-from",
+        choices=("stt", "ocr"),
+        default="stt",
+        help="Use speech-to-text or burned-in subtitle OCR for Chinese dialogue",
+    )
+    parser.add_argument("--ocr-fps", type=float, default=4.0)
+    parser.add_argument(
+        "--ocr-cues-file",
+        default=None,
+        help="Reuse a previously generated ocr_cues.json instead of running OCR",
+    )
     parser.add_argument("--stt-model", default=DEFAULT_STT_MODEL)
     parser.add_argument("--tts-provider", choices=("edge", "inworld"), default="edge")
     parser.add_argument("--tts-model", default=DEFAULT_TTS_MODEL)

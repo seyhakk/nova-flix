@@ -29,3 +29,4 @@ Thumbs.db
 # Local tooling
 __pycache__/
 /.ohmyagent/
+.tmp_jy_test/

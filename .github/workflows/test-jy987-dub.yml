@@ -28,6 +28,14 @@ on:
         required: true
         default: true
         type: boolean
+      cues_from:
+        description: "Dialogue source: ocr (burned-in Chinese subtitles) or stt"
+        required: true
+        default: "ocr"
+        type: choice
+        options:
+          - ocr
+          - stt
 
 concurrency:
   group: test-jy987-dub
@@ -44,17 +52,20 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install ffmpeg, Microsoft TTS client and CPU Demucs
+      - name: Install ffmpeg, subtitle OCR, Microsoft TTS client and CPU Demucs
         run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
           python -m pip install --upgrade pip
           pip install "websockets>=14" imageio-ffmpeg edge-tts numpy
+          pip install rapidocr-onnxruntime opencv-python-headless
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install demucs
 
       - name: Check ffmpeg
         run: python -I -c "import imageio_ffmpeg, subprocess; print(imageio_ffmpeg.get_ffmpeg_exe()); subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-version'], check=True, stdout=subprocess.DEVNULL)"
 
-      - name: Run STT, translation, Microsoft TTS and soundtrack-preserving mix
+      - name: Run dialogue extraction, translation, Microsoft TTS and soundtrack-preserving mix
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           EMBED_URL: ${{ inputs.embed_url }}
@@ -62,6 +73,7 @@ jobs:
           MAX_CUES: ${{ inputs.max_cues }}
           VOICE_ID: ${{ inputs.voice_id }}
           SEPARATE: ${{ inputs.separate }}
+          CUES_FROM: ${{ inputs.cues_from }}
         run: |
           set -euo pipefail
           test -n "$OPENROUTER_API_KEY" || { echo "OPENROUTER_API_KEY secret is not set" >&2; exit 1; }
@@ -74,6 +86,7 @@ jobs:
             --out-dir out_jy \
             --tts-provider edge \
             --voice-id "$VOICE_ID" \
+            --cues-from "$CUES_FROM" \
             "${EXTRA[@]}"
 
       - name: Upload test output

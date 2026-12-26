@@ -1,0 +1,281 @@
+{
+  "key": "jy987:402272694071-ep01",
+  "platform": "jy987",
+  "videoId": "402272694071-ep01",
+  "embedUrl": "https://jy987.com/guzhuangxianxia/402272694071.html/embed?episode=%E7%AC%AC-1-%E9%9B%86",
+  "language": "km",
+  "cueSource": "ocr",
+  "sttModel": "ocr-subtitles",
+  "ttsProvider": "edge",
+  "ttsModel": "microsoft-edge-tts",
+  "voiceId": "km-KH-SreymomNeural",
+  "ttsRate": "+0%",
+  "ttsRatesUsed": [
+    "+0%",
+    "+0%",
+    "+0%",
+    "+30%",
+    "+12%",
+    "+0%",
+    "+41%",
+    "+13%",
+    "+0%",
+    "+0%",
+    "+0%",
+    "+0%",
+    "+14%",
+    "+0%",
+    "+0%",
+    "+27%",
+    "+0%",
+    "+52%",
+    "+0%",
+    "+0%",
+    "+0%",
+    "+0%",
+    "+0%",
+    "+0%",
+    "+10%",
+    "+0%",
+    "+0%",
+    "+0%",
+    "+34%",
+    "+0%",
+    "+63%",
+    "+66%",
+    "+0%",
+    "+0%",
+    "+0%",
+    "+0%"
+  ],
+  "ttsLanguage": "km",
+  "sourceLanguage": "zh",
+  "translationModel": "deepseek/deepseek-chat-v3.1",
+  "cueCount": 36,
+  "sourceDurationMs": 108065,
+  "durationMs": 105750,
+  "backingPreserved": true,
+  "demucsModel": "htdemucs",
+  "dialogueFile": "km.wav",
+  "backingFile": "separated\\htdemucs\\original\\no_vocals.wav",
+  "mixedAudioFile": "final_mix.wav",
+  "previewVideoFile": "jy987_402272694071-ep01_khmer_mix.mp4",
+  "cueTimings": [
+    {
+      "index": 1,
+      "startMs": 6750,
+      "endMs": 7250,
+      "text": "ឈប់!"
+    },
+    {
+      "index": 2,
+      "startMs": 8500,
+      "endMs": 9000,
+      "text": "ឈប់!"
+    },
+    {
+      "index": 3,
+      "startMs": 20250,
+      "endMs": 25250,
+      "text": "អាឯងរត់ឆ្លាតមែន! មានក្លាហានតាមទៀតមើល!"
+    },
+    {
+      "index": 4,
+      "startMs": 26250,
+      "endMs": 27000,
+      "text": "ឈប់រត់ហើយ ឈប់រត់ហើយ"
+    },
+    {
+      "index": 5,
+      "startMs": 27500,
+      "endMs": 31000,
+      "text": "អើយ ខ្ញុំរត់អត់បានទៀតហើយ។ ចង់សម្លាប់ ឬចង់កាត់ ស្រេចតែពួកឯងទៅ។"
+    },
+    {
+      "index": 6,
+      "startMs": 31250,
+      "endMs": 31750,
+      "text": "អឺយ"
+    },
+    {
+      "index": 7,
+      "startMs": 36250,
+      "endMs": 39500,
+      "text": "គេឆ្លងកាត់ទៅកាន់ពិភពផ្សេង ក្លាយជាព្រះអង្គម្ចាស់ខ្ជិលច្រអូស ឬក៏អ្នកបម្រើក្លែងក្លាយ។"
+    },
+    {
+      "index": 8,
+      "startMs": 40000,
+      "endMs": 41000,
+      "text": "មកដល់ខ្ញុំទៅវិញល្អហើយ"
+    },
+    {
+      "index": 9,
+      "startMs": 41500,
+      "endMs": 44750,
+      "text": "ចាប់ផ្ដើមជាអ្នកសាមញ្ញ អត់មានធ្វើអីសោះ។"
+    },
+    {
+      "index": 10,
+      "startMs": 45000,
+      "endMs": 46500,
+      "text": "វិលមុខជួបចោរភ្លាម"
+    },
+    {
+      "index": 11,
+      "startMs": 48250,
+      "endMs": 50750,
+      "text": "ធ្វើអញ្ចឹង ខ្ញុំចង់ធ្វើដូចម្ដេចទៅក៏បាន។"
+    },
+    {
+      "index": 12,
+      "startMs": 51750,
+      "endMs": 52000,
+      "text": "បងធំ។"
+    },
+    {
+      "index": 13,
+      "startMs": 52500,
+      "endMs": 53750,
+      "text": "អត់មានអីដែលថ្លៃថ្នូរផង"
+    },
+    {
+      "index": 14,
+      "startMs": 54000,
+      "endMs": 54500,
+      "text": "ថាម៉េចទៅ?"
+    },
+    {
+      "index": 15,
+      "startMs": 55250,
+      "endMs": 55500,
+      "text": "រកម្ដងទៀតមើល។"
+    },
+    {
+      "index": 16,
+      "startMs": 58000,
+      "endMs": 58500,
+      "text": "ខ្ញុំសួរឯង។"
+    },
+    {
+      "index": 17,
+      "startMs": 58750,
+      "endMs": 60250,
+      "text": "អាច់អត់លុយ រត់យ៉ាងឆាប់ធ្វើអី?"
+    },
+    {
+      "index": 18,
+      "startMs": 60750,
+      "endMs": 61500,
+      "text": "អស់ពីពាក្យស្លោកទៅហើយ។"
+    },
+    {
+      "index": 19,
+      "startMs": 61750,
+      "endMs": 65000,
+      "text": "ឯងព្យាយាមឲ្យគេចាប់តាមដោយមនុស្សកាន់ដាវមួយក្រុមមើលទៅ!"
+    },
+    {
+      "index": 20,
+      "startMs": 66250,
+      "endMs": 66750,
+      "text": "បងធំ។"
+    },
+    {
+      "index": 21,
+      "startMs": 67250,
+      "endMs": 67500,
+      "text": "មើលឆាប់ៗ!"
+    },
+    {
+      "index": 22,
+      "startMs": 68250,
+      "endMs": 69250,
+      "text": "មើលអីហ្នឹង មិនសូវល្អអេ៎។"
+    },
+    {
+      "index": 23,
+      "startMs": 73250,
+      "endMs": 73750,
+      "text": "បងធំ។"
+    },
+    {
+      "index": 24,
+      "startMs": 74250,
+      "endMs": 77500,
+      "text": "ទោះបើអ្នកគ្រប់គ្រងស្រុកនេះគ្រាន់តែជាមន្ត្រីតូចតាចក៏ដោយ"
+    },
+    {
+      "index": 25,
+      "startMs": 78000,
+      "endMs": 81500,
+      "text": "តែវាជាការតែងតាំងដោយព្រះមហាក្សត្រិយានីផ្ទាល់ មានន័យជ្រាលជ្រៅណាស់។"
+    },
+    {
+      "index": 26,
+      "startMs": 81750,
+      "endMs": 84750,
+      "text": "បើយើងសម្លាប់វាទៅ ខ្ញុំខ្លាច..."
+    },
+    {
+      "index": 27,
+      "startMs": 91250,
+      "endMs": 91500,
+      "text": "កូនក្មេង"
+    },
+    {
+      "index": 28,
+      "startMs": 92000,
+      "endMs": 92250,
+      "text": "ខ្ញុំសួរឯង។"
+    },
+    {
+      "index": 29,
+      "startMs": 93250,
+      "endMs": 95750,
+      "text": "ខ្ញុំមានប្រាក់បន្តិចបន្តួចទេ ហើយសម្ភារៈទាំងអស់នៅឯអ្នកមិនដែរឬ?"
+    },
+    {
+      "index": 30,
+      "startMs": 96250,
+      "endMs": 97000,
+      "text": "ឯងមើលខ្លួនឯងទៅ។"
+    },
+    {
+      "index": 31,
+      "startMs": 98750,
+      "endMs": 99000,
+      "text": "គិតថាកុំគិតពីវាទៅ។"
+    },
+    {
+      "index": 32,
+      "startMs": 99750,
+      "endMs": 100500,
+      "text": "មើលរូបរាងអាក្រក់របស់ឯងមើលទៅ!"
+    },
+    {
+      "index": 33,
+      "startMs": 101000,
+      "endMs": 102250,
+      "text": "អាក្រោយដែរ"
+    },
+    {
+      "index": 34,
+      "startMs": 103000,
+      "endMs": 103500,
+      "text": "ចុះបើដូច្នេះ"
+    },
+    {
+      "index": 35,
+      "startMs": 104250,
+      "endMs": 104750,
+      "text": "ចេញទៅចុះ!"
+    },
+    {
+      "index": 36,
+      "startMs": 105250,
+      "endMs": 105750,
+      "text": "អី"
+    }
+  ]
+}

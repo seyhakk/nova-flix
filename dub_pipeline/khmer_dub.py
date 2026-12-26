@@ -23,10 +23,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
-DEFAULT_TRANSLATE_MODEL = "meta-llama/llama-3.3-70b-instruct"
+DEFAULT_TRANSLATE_MODEL = "deepseek/deepseek-chat-v3.1"
 DEFAULT_TRANSLATE_FALLBACKS = (
-    "nvidia/nemotron-3.5-lightning:free",
-    "z-ai/glm-5.3:free",
+    "qwen/qwen3-235b-a22b-2507",
+    "meta-llama/llama-3.3-70b-instruct",
 )
 DEFAULT_TTS_MODELS = (
     "fish-audio/s3-pro:free",
@@ -175,11 +175,30 @@ def translate_text(
         {
             "role": "system",
             "content": (
-                "You are a subtitle translator for a film app. Translate the user's "
-                "line into natural, conversational spoken Khmer (Cambodian). "
-                "Keep names and place names in Khmer script when natural. "
-                "Output ONLY the Khmer translation in Khmer script. "
-                "No romanization, no English explanation, no quotes."
+                "You are a dubbing script translator for a Chinese short-drama app. "
+                "The user sends one line of spoken Chinese dialogue; translate it "
+                "into short, natural, colloquial spoken Khmer (Cambodian) that a "
+                "voice actor would say, matching the tone (insult, threat, teasing, "
+                "respect). Keep it concise - roughly the same length as the Chinese. "
+                "Use common everyday Khmer words, not formal or literary vocabulary. "
+                "Keep names/titles/places in Khmer script when natural. "
+                "Do not add explanations, stage directions, or punctuation-only lines. "
+                "Output ONLY the Khmer translation in Khmer script, with no quotes, "
+                "no romanization and no English.\n"
+                "Drama glossary: 穿越/穿 (in this genre) = travel to another time/world "
+                "(transmigrate); 太子 = crown prince; 荒淫太子 = lecherous crown prince; "
+                "太监 = eunuch; 假太监 = fake eunuch; 女帝 = empress; 县令 = county "
+                "magistrate; 劫匪 = bandit; 碎银两 = loose silver coins; 屁股后面 = "
+                "right behind someone; 有种 = I dare you / if you've got guts; 要杀要剐 "
+                "= kill me or cut me, do whatever you want; 芝麻绿豆大点 = tiny/"
+                "trifling; 不同凡响 = extraordinary; 穷鬼 = penniless wretch; "
+                "值钱 = valuable; 滚 = get lost / scram (never stab or inject); "
+                "快看 = quick, look!; 罢了 (sentence-final) = forget it / never mind / "
+                "whatever; 不穿也罢 (穿 = transmigrate in this genre) = then I'd "
+                "rather not transmigrate at all; 这样的越 = a transmigration like "
+                "this; 恐怕 = I'm afraid / probably; 大哥 (calling a man or a "
+                "bandit leader) = បងប្រុស / បងធំ; 鸟样子 = pathetic look; 他娘 = damn "
+                "(intensifier); 到我这可好 (sarcastic) = and as for me, how wonderful."
             ),
         },
         {"role": "user", "content": text},
@@ -202,7 +221,8 @@ def translate_text(
             if not isinstance(content, str):
                 errors.append(f"{candidate}: empty content")
                 continue
-            cleaned = content.strip().strip('"').strip("'")
+            cleaned = re.sub("[​-‏‪-‮﻿]", "", content)
+            cleaned = cleaned.strip().strip('"').strip("'")
             cleaned = re.sub(r"^\s*(?:Khmer|ខ្មែរ)\s*:\s*", "", cleaned, flags=re.I).strip()
             cleaned = " ".join(cleaned.split())
             if not cleaned or not contains_khmer(cleaned):
