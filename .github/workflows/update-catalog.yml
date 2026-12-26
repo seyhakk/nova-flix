@@ -1,7 +1,12 @@
 name: Update catalog
 
 on:
-  # Manual-only for now. Re-add a schedule block later to resume automatic refreshes.
+  push:
+    branches: [main]
+    paths:
+      - "scraper/**"
+      - "dub_pipeline/**"
+      - ".github/workflows/update-catalog.yml"
   workflow_dispatch:
 
 concurrency:
